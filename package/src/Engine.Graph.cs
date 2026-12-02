@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: Microsoft Graph transport and client
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  Two layers, on purpose:
 //    HttpGraphTransport  - "dumb": one request in, one response out. One shared HttpClient (pooled connections,
@@ -215,8 +215,14 @@ namespace TeamsTransfer
         public int MaxAttempts { get; set; } = 6;
         public TimeSpan BaseBackoff { get; set; } = TimeSpan.FromSeconds(1);
         public TimeSpan MaxBackoff { get; set; } = TimeSpan.FromSeconds(60);
-        /// <summary>Per attempt: until the response headers (and, for JSON calls, the body). Not applied to streamed downloads.</summary>
+        /// <summary>Ceiling on a server Retry-After header; zero disables capping.</summary>
+        public TimeSpan MaxRetryAfter { get; set; } = TimeSpan.FromSeconds(600);
+        /// <summary>Per attempt: until the response headers (and, for JSON calls, the body). Uploads scale with body length.</summary>
         public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(100);
+        /// <summary>Minimum expected upload speed used to extend RequestTimeout for large request bodies.</summary>
+        public long MinUploadBytesPerSecond { get; set; } = 65536;
+        /// <summary>Inactivity timeout while reading a streamed download body; zero disables inactivity checking.</summary>
+        public TimeSpan ReadInactivityTimeout { get; set; } = TimeSpan.FromSeconds(120);
         /// <summary>getAllMessages requires model=B (since 25/08/2025 no billing); appended when missing.</summary>
         public string ExportModel { get; set; } = "B";
         /// <summary>Advisory: process-wide in-flight limit. Used by ToRateLimiterOptions().</summary>
@@ -384,9 +390,53 @@ namespace TeamsTransfer
                     destination.Position = startPos;
                 }
                 first = false;
-                await resp.Content.CopyToAsync(destination, 81920, ct).ConfigureAwait(false);
+                if (_o.ReadInactivityTimeout > TimeSpan.Zero && _o.ReadInactivityTimeout != Timeout.InfiniteTimeSpan)
+                {
+                    await CopyWithInactivityTimeoutAsync(resp.Content, destination, _o.ReadInactivityTimeout, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await resp.Content.CopyToAsync(destination, 81920, ct).ConfigureAwait(false);
+                }
                 return true;
             }, true, false, destination.CanSeek, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task CopyWithInactivityTimeoutAsync(Stream source, Stream destination, TimeSpan inactivity, CancellationToken ct)
+        {
+            var buf = new byte[81920];
+            while (true)
+            {
+                using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    readCts.CancelAfter(inactivity);
+                    int n;
+                    try { n = await source.ReadAsync(buf, 0, buf.Length, readCts.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        throw new TimeoutException("Download stalled for " + ((int)inactivity.TotalSeconds).ToString(CultureInfo.InvariantCulture) + " seconds without receiving data.");
+                    }
+                    if (n <= 0) break;
+                    await destination.WriteAsync(buf, 0, n, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private TimeSpan TimeoutFor(GraphRequest req)
+        {
+            if (_o.RequestTimeout <= TimeSpan.Zero || _o.RequestTimeout == Timeout.InfiniteTimeSpan) return _o.RequestTimeout;
+            long bodyBytes = 0;
+            if (req.BodyBytes != null) bodyBytes = req.BodyBytes.Length;
+            else if (req.BodyStream != null && req.BodyStream.CanSeek)
+            {
+                try { bodyBytes = Math.Max(0, req.BodyStream.Length - req.BodyStream.Position); } catch { bodyBytes = 0; }
+            }
+            if (bodyBytes > 0 && _o.MinUploadBytesPerSecond > 0)
+            {
+                double extraSec = (double)bodyBytes / _o.MinUploadBytesPerSecond;
+                return _o.RequestTimeout + TimeSpan.FromSeconds(extraSec);
+            }
+            return _o.RequestTimeout;
         }
 
         // ---------------------------------------------------------------- $batch
@@ -578,7 +628,8 @@ namespace TeamsTransfer
                     if (_limiter != null) lease = await _limiter.AcquireAsync(cls, req.ThreadKey, ct).ConfigureAwait(false);
                     using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
                     {
-                        if (_o.RequestTimeout > TimeSpan.Zero && _o.RequestTimeout != Timeout.InfiniteTimeSpan) cts.CancelAfter(_o.RequestTimeout);
+                        var attemptTimeout = TimeoutFor(req);
+                        if (attemptTimeout > TimeSpan.Zero && attemptTimeout != Timeout.InfiniteTimeSpan) cts.CancelAfter(attemptTimeout);
                         var resp = await _transport.SendAsync(req, cts.Token).ConfigureAwait(false);
                         if (resp.IsSuccess)
                         {
@@ -612,6 +663,8 @@ namespace TeamsTransfer
                     }
                     bad.Dispose();
                     bool throttle = status == 429 || status == 503;
+                    if (retryAfter.HasValue && _o.MaxRetryAfter > TimeSpan.Zero && retryAfter.Value > _o.MaxRetryAfter)
+                        retryAfter = _o.MaxRetryAfter;
                     if (throttle) _limiter?.OnThrottled(cls, retryAfter);
                     TimeSpan delay = retryAfter ?? Backoff(attempt);
                     Emit(throttle ? GraphEventKind.Throttled : GraphEventKind.Retry, method, cls, status, delay, attempt, safeUrl, null);
@@ -656,6 +709,20 @@ namespace TeamsTransfer
             return new GraphException(resp.StatusCode, code, msg, requestId, safeUrl);
         }
 
+        private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
+        {
+            if (obj.ValueKind == JsonValueKind.Object)
+            {
+                if (obj.TryGetProperty(name, out value)) return true;
+                foreach (var p in obj.EnumerateObject())
+                {
+                    if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) { value = p.Value; return true; }
+                }
+            }
+            value = default(JsonElement);
+            return false;
+        }
+
         private static void ParseErrorBody(string body, out string code, out string message)
         {
             code = null; message = null;
@@ -664,11 +731,17 @@ namespace TeamsTransfer
             {
                 using (var doc = JsonDocument.Parse(body))
                 {
-                    JsonElement err, p;
-                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("error", out err) && err.ValueKind == JsonValueKind.Object)
+                    JsonElement err, p, inner, iex;
+                    if (TryGetPropertyIgnoreCase(doc.RootElement, "error", out err) && err.ValueKind == JsonValueKind.Object)
                     {
-                        if (err.TryGetProperty("code", out p) && p.ValueKind == JsonValueKind.String) code = p.GetString();
-                        if (err.TryGetProperty("message", out p) && p.ValueKind == JsonValueKind.String) message = p.GetString();
+                        if (TryGetPropertyIgnoreCase(err, "code", out p) && p.ValueKind == JsonValueKind.String) code = p.GetString();
+                        if (TryGetPropertyIgnoreCase(err, "message", out p) && p.ValueKind == JsonValueKind.String) message = p.GetString();
+                        if (string.IsNullOrWhiteSpace(message) && TryGetPropertyIgnoreCase(err, "innerError", out inner) && inner.ValueKind == JsonValueKind.Object)
+                        {
+                            if (TryGetPropertyIgnoreCase(inner, "internalException", out iex) && iex.ValueKind == JsonValueKind.Object &&
+                                TryGetPropertyIgnoreCase(iex, "message", out p) && p.ValueKind == JsonValueKind.String) message = p.GetString();
+                            else if (TryGetPropertyIgnoreCase(inner, "message", out p) && p.ValueKind == JsonValueKind.String) message = p.GetString();
+                        }
                     }
                 }
             }
@@ -684,9 +757,9 @@ namespace TeamsTransfer
                 using (var doc = JsonDocument.Parse(body))
                 {
                     JsonElement err, inner, p;
-                    if (doc.RootElement.TryGetProperty("error", out err) && err.ValueKind == JsonValueKind.Object &&
-                        err.TryGetProperty("innerError", out inner) && inner.ValueKind == JsonValueKind.Object &&
-                        inner.TryGetProperty("request-id", out p) && p.ValueKind == JsonValueKind.String) return p.GetString();
+                    if (TryGetPropertyIgnoreCase(doc.RootElement, "error", out err) && err.ValueKind == JsonValueKind.Object &&
+                        TryGetPropertyIgnoreCase(err, "innerError", out inner) && inner.ValueKind == JsonValueKind.Object &&
+                        TryGetPropertyIgnoreCase(inner, "request-id", out p) && p.ValueKind == JsonValueKind.String) return p.GetString();
                 }
             }
             catch (JsonException) { }

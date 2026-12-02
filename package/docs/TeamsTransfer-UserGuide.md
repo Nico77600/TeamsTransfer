@@ -1,9 +1,9 @@
 ---
 title: Teams Transfer
 subtitle: User guide
-version: 1.0.2
+version: 1.1.0
 author: Nicolas Fabert
-updated: 2026-11-10
+updated: 2026-12-01
 badges: Windows x64, Guided console
 ---
 
@@ -15,7 +15,7 @@ badges: Windows x64, Guided console
 > Files downloaded from the Internet may be blocked by Windows and fail to run. Check the publisher first (right-click `Invoke-TeamsTransfer.ps1`, Properties, Digital Signatures: `Nicolas Fabert`), then unblock every file in the folder:
 >
 > ```powershell
-> Get-ChildItem "D:\Tools\TeamsTransfer-1.0.2" -Recurse -File -Force | Unblock-File
+> Get-ChildItem "D:\Tools\TeamsTransfer-1.1.0" -Recurse -File -Force | Unblock-File
 > ```
 >
 > Replace the example path with the folder where you extracted the package.
@@ -237,18 +237,18 @@ You do this part **one time**.
 **Do:**
 
 1. Create the folder `D:\Tools` (any local folder with restricted access works).
-2. Extract the whole release ZIP into it. The ZIP holds one folder, so this creates `D:\Tools\TeamsTransfer-1.0.2`: that is the tool folder used in the rest of this guide.
+2. Extract the whole release ZIP into it. The ZIP holds one folder, so this creates `D:\Tools\TeamsTransfer-1.1.0`: that is the tool folder used in the rest of this guide.
 3. Open **PowerShell 7**: click the Windows **Start** button, type `PowerShell 7`, right-click it, choose **Run as administrator** only if you installed the folder in a protected place.
 4. Check the publisher: right-click `Invoke-TeamsTransfer.ps1`, **Properties**, **Digital Signatures**. The signer must be `Nicolas Fabert`.
 5. Unblock the files:
 
 ```powershell
-Get-ChildItem D:\Tools\TeamsTransfer-1.0.2 -Recurse -File -Force | Unblock-File
+Get-ChildItem D:\Tools\TeamsTransfer-1.1.0 -Recurse -File -Force | Unblock-File
 ```
 
 **You should see:** the window comes back with a new empty line. No message means it worked.
 
-**If not:** if Windows says that `PowerShell 7` does not exist, ask your administrator to install it. It is a free program from Microsoft. Windows PowerShell 5.1 (the older program, with a dark blue window) does **not** work with this tool. The version is checked with `pwsh -v` (it must be 7.4 or later).
+**If not:** if Windows says that `PowerShell 7` does not exist, ask your administrator to install it. It is a free program from Microsoft. Windows PowerShell 5.1 (the older program, with a dark blue window) does **not** work with this tool. The version is checked with `pwsh -v` (it must be 7.6 or later).
 
 > [!NOTE]
 > A **release** package is signed by its owner and checked before anything runs. A source checkout, or a development package without that signature, starts only if you add `-DevelopmentMode`, and the tool says so every time. Do not try to work around the check: if it stops with *Package integrity*, extract the release ZIP again and unblock it.
@@ -262,7 +262,7 @@ The **store** is where the exported conversations live. It must be on a **local 
 **Do:** create the private settings file. Copy this line into PowerShell and press **Enter**:
 
 ```powershell
-notepad D:\Tools\TeamsTransfer-1.0.2\config\TeamsTransfer.config.local.psd1
+notepad D:\Tools\TeamsTransfer-1.1.0\config\TeamsTransfer.config.local.psd1
 ```
 
 Paste this text, replace the values between the quotes with yours (the ids and thumbprints you wrote down in chapter 2), save, and close Notepad:
@@ -311,7 +311,7 @@ Paste this text, replace the values between the quotes with yours (the ids and t
 **Do:** double-click `Start-TeamsTransferConsole.cmd` in the tool folder. Or copy this line into PowerShell and press **Enter**:
 
 ```powershell
-pwsh -STA -File D:\Tools\TeamsTransfer-1.0.2\Invoke-TeamsTransfer.ps1 -Gui
+pwsh -STA -File D:\Tools\TeamsTransfer-1.1.0\Invoke-TeamsTransfer.ps1 -Gui
 ```
 
 **You should see:** the console opens on the **Setup** page. If you want to look around first without any tenant, add `-Demo`: the console then uses made-up tenants and a temporary store (a yellow **DEMO** badge is always shown).
@@ -817,10 +817,10 @@ Rules to remember:
 A long export or import is best run unattended. Run it under a **dedicated account** that owns the certificate (in `Cert:\LocalMachine\My`, with the key readable by that account). Use a wrapper that repeats the same command while it answers **2**, up to a limit, and stops when a stop file appears.
 
 ```powershell
-# D:\Tools\TeamsTransfer-1.0.2\Run-Export.ps1
+# D:\Tools\TeamsTransfer-1.1.0\Run-Export.ps1
 $stop = 'D:\ttstore\STOP'
 for ($try = 1; $try -le 5; $try++) {
-    & pwsh -NoProfile -File D:\Tools\TeamsTransfer-1.0.2\Invoke-TeamsTransfer.ps1 -Mode Export -StoreRoot D:\ttstore `
+    & pwsh -NoProfile -File D:\Tools\TeamsTransfer-1.1.0\Invoke-TeamsTransfer.ps1 -Mode Export -StoreRoot D:\ttstore `
         -IncludeChannels -IncludeFiles -StopFile $stop
     if ($LASTEXITCODE -ne 2 -or (Test-Path $stop)) { break }
 }
@@ -828,7 +828,7 @@ exit $LASTEXITCODE
 ```
 
 ```bat
-schtasks /Create /F /RU "CONTOSO\svc-teamstransfer" /RP * /RL HIGHEST /TN "Teams Transfer - export" /SC DAILY /ST 20:00 /TR "pwsh.exe -NoProfile -File D:\Tools\TeamsTransfer-1.0.2\Run-Export.ps1"
+schtasks /Create /F /RU "CONTOSO\svc-teamstransfer" /RP * /RL HIGHEST /TN "Teams Transfer - export" /SC DAILY /ST 20:00 /TR "pwsh.exe -NoProfile -File D:\Tools\TeamsTransfer-1.1.0\Run-Export.ps1"
 schtasks /Run /TN "Teams Transfer - export"
 ```
 
@@ -856,9 +856,10 @@ Find what you **see** in the left column. The middle column says what it **means
 | *403*, *Forbidden*, *Authorization_RequestDenied* or *protected API* | The permission is missing, not consented, or the Teams protected API access is not granted. | Ask the administrator to grant consent. Check the access to the Teams protected APIs. Wait 5 minutes after the consent. |
 | *Package integrity: ...* | A file of the package is missing, changed, or not signed. | Extract the **release ZIP** again and unblock it. A source checkout needs `-DevelopmentMode`. |
 | *DevelopmentMode (...)*, in yellow | You started an unsigned development tree on purpose. | Fine for a test. Use a signed release for real work. |
-| The launcher says *PowerShell 7.4 or later was not found* | PowerShell 7 is not installed. | Ask your administrator to install it. |
+| The launcher says *PowerShell 7.6 or later was not found* | PowerShell 7.6 or later is not installed. | Ask your administrator to install PowerShell 7.6+. |
 | *The console needs an STA thread* | The console was started in a way WPF cannot use. | Start it with `Start-TeamsTransferConsole.cmd` or `pwsh -STA -File ... -Gui`. |
-| *Missing ... lib\gui ... Wpf.Ui.dll* | The console libraries are not in the folder. | Use the complete release ZIP. |
+| *Missing ... lib\sqlite ... Microsoft.Data.Sqlite.dll* | The engine libraries are not in the folder. | Use the complete release ZIP. |
+| *cloud-only OneDrive file* | The package folder is inside OneDrive and Windows has not downloaded a file yet. | Right-click the package folder in File Explorer and choose **Always keep on this device**, then run again. |
 | The viewer says it cannot be shown (WebView2) | The WebView2 runtime is missing. | Install it, or click **Open in browser**. |
 
 ### Store
@@ -964,7 +965,7 @@ Find what you **see** in the left column. The middle column says what it **means
 | *Archive takes one user at a time in this version* | Archive takes one user or one team. | Run it once per user, or use `-Conversation` with several keys. |
 
 > [!NOTE]
-> This list follows the messages of version 1.0.2. A message that is not here still ends with an exit code and the path of the log: copy the final card and send it to your administrator.
+> This list follows the messages of version 1.1.0. A message that is not here still ends with an exit code and the path of the log: copy the final card and send it to your administrator.
 
 <!-- icon: refresh -->
 ## 8. Clean up and undo
@@ -1051,4 +1052,4 @@ Each account is read back first and refused unless its `employeeType` is `TeamsT
 | **Console** | The guided window of this tool. |
 | **Demo mode** | The console with made-up tenants and a temporary store. |
 | **WebView2** | The Microsoft browser engine that shows the archive inside the console. |
-| **PowerShell 7** | The program where you type commands. The tool needs version 7.4 or later. |
+| **PowerShell 7** | The program where you type commands. The tool needs version 7.6 or later. |

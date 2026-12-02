@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.4
+﻿#Requires -Version 7.6
 
 <#
 .SYNOPSIS
@@ -292,10 +292,34 @@
     Writes to the local store only, never to a tenant; asks a confirmation unless -Force.
 
 .PARAMETER Reason
-    Status -CancelLot: the reason written in the history of the lot.
+    Status -CancelLot, -PauseLot, -ResumeLot or -CloseLot: the reason written in the history of the lot.
+
+.PARAMETER PauseLot
+    Status: pauses the named lot (-Lot <name>) in the local store, recording its previous state so -ResumeLot can restore it. Local store only.
+
+.PARAMETER ResumeLot
+    Status: resumes a paused lot (-Lot <name>) in the local store back to its previous state. Local store only.
+
+.PARAMETER CloseLot
+    Status: closes a Verified lot (-Lot <name>) in the local store after a confirmation (none with -Force). Local store only.
+
+.PARAMETER KeepAwake
+    Keeps Windows from going to sleep by idle while a long run executes. Released automatically when the run finishes or stops.
+
+.PARAMETER ResumeJob
+    Continues a recorded job by its folder name or job id (listed by -Mode Status or in the console) by replaying its saved command in its working directory.
+
+.PARAMETER RemoveJob
+    Deletes the tracking folder of a recorded job under <Output.Root>\jobs (status, events, job report) after confirmation (-WhatIf, -Confirm, -Force). Never touches stores or tenants.
+
+.PARAMETER EventsFile
+    Optional path to an events.jsonl file where structured JSON progress events are appended (used by the console and job reports).
+
+.PARAMETER JobId
+    Optional job identifier recorded in status.json and events.jsonl (used when resuming a job or starting from the console).
 
 .PARAMETER Force
-    With -Apply (or -Mode Status -CancelLot): no confirmation question (scheduled or unattended runs). Never skips a safety check.
+    With -Apply (or -Mode Status -CancelLot / -CloseLot, or -RemoveJob): no confirmation question (scheduled or unattended runs). Never skips a safety check.
 
 .PARAMETER PassThru
     Also returns the result of the run as an object (Mode, Status, ExitCode, counters, log and report paths). Without it, nothing is written to the pipeline.
@@ -394,8 +418,8 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
-    Requires : PowerShell 7.4 or later (pwsh.exe). Microsoft Graph application permissions, certificate sign-in (see config).
+    Version : 1.1.0
+    Requires : PowerShell 7.6 or later (pwsh.exe). Microsoft Graph application permissions, certificate sign-in (see config).
     Exit codes : 0 = complete, 1 = failed, 2 = resumable, 3 = uncertain items.
     History : see CHANGELOG.md
 
@@ -477,13 +501,23 @@ param(
     [switch]$AllowExtra,
     [switch]$NoLotUpdate,
     [switch]$CancelLot,
+    [switch]$PauseLot,
+    [switch]$ResumeLot,
+    [switch]$CloseLot,
     [string]$Reason,
 
-    # throughput and stop
+    # throughput, keep-awake and stop
     [ValidateRange(1, 64)][int]$UserParallelism,           # default 8 (Inventory, Export, Ghosts): see $parallelismDefaults
     [ValidateRange(1, 64)][int]$ConversationParallelism,   # default per mode: Export 8, Import 32, Verify 8
     [ValidateRange(1, 3600)][int]$IntervalSeconds = 5,
     [string]$StopFile,
+    [switch]$KeepAwake,
+
+    # job management and structured events
+    [string]$ResumeJob,
+    [string]$RemoveJob,
+    [string]$EventsFile,
+    [string]$JobId,
 
     # write modes (target tenant): preview unless -Apply
     [switch]$Apply,
@@ -499,14 +533,44 @@ param(
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { Write-Verbose "Console output encoding unchanged: $($_.Exception.Message)" }
 # No ANSI sequence in a redirected output (a scheduled task, a pipe) or with NO_COLOR: warnings and errors included.
 if ([Console]::IsOutputRedirected -or $env:NO_COLOR) { $PSStyle.OutputRendering = [Management.Automation.OutputRendering]::PlainText }
-# A French operator sees 1,234 and 0.5, never 1 234 or 0,5 (and the messages of PowerShell itself are English).
-[Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('en-US')
-[Threading.Thread]::CurrentThread.CurrentUICulture = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+# A French operator sees 1,234 and 0.5, never 1 234 or 0,5 (and the messages of PowerShell itself are English), including on background engine threads.
+$enCulture = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+[Globalization.CultureInfo]::DefaultThreadCurrentCulture = $enCulture
+[Globalization.CultureInfo]::DefaultThreadCurrentUICulture = $enCulture
+[Threading.Thread]::CurrentThread.CurrentCulture = $enCulture
+[Threading.Thread]::CurrentThread.CurrentUICulture = $enCulture
 
 #region 1. Package integrity ------------------------------------------------------------------------
 # The package is verified before any of its code runs. The verifier (src\Test-PackageIntegrity.ps1) checks the SHA256 list of
 # PackageIntegrity.psd1; a release is signed by the owner. A source checkout (no manifest) or a development package (manifest not yet signed)
 # starts only with -DevelopmentMode, and the state is always announced: there is no silent bypass.
+function script:Get-EntryRefusedReparseTag([string]$Path) {
+    $item = Microsoft.PowerShell.Management\Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
+    $api = Get-Variable -Name EntryFindFileApi -Scope Script -ValueOnly -ErrorAction Ignore
+    if ($null -eq $api) {
+        $mod = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly([Reflection.AssemblyName]::new('TmtEntryReparseTag'), [Reflection.Emit.AssemblyBuilderAccess]::Run).DefineDynamicModule('TmtEntryReparseTag')
+        $nat = $mod.DefineType('Native', 'Public, Abstract, Sealed')
+        foreach ($call in @(@('FindFirstFileW', [IntPtr], @([string], [IntPtr])), @('FindClose', [bool], @([IntPtr])))) {
+            $m = $nat.DefinePInvokeMethod($call[0], 'kernel32.dll', $call[0], 'Public, Static, PinvokeImpl', 'Standard', $call[1], [type[]]$call[2], 'Winapi', 'Unicode')
+            $m.SetImplementationFlags('PreserveSig')
+        }
+        $api = $nat.CreateType()
+        Set-Variable -Name EntryFindFileApi -Scope Script -Value $api
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    $full = if ($full.StartsWith('\\?\', [StringComparison]::Ordinal)) { $full } elseif ($full.StartsWith('\\', [StringComparison]::Ordinal)) { '\\?\UNC\' + $full.Substring(2) } else { '\\?\' + $full }
+    $data = [Runtime.InteropServices.Marshal]::AllocHGlobal(592)
+    try {
+        $h = $api::FindFirstFileW($full, $data)
+        if ($h -eq [IntPtr]::new(-1)) { return 'UNREADABLE' }
+        [void]$api::FindClose($h)
+        if (([Runtime.InteropServices.Marshal]::ReadInt32($data, 0) -band 0x400) -eq 0) { return $null }
+        $tag = [uint32]([long][Runtime.InteropServices.Marshal]::ReadInt32($data, 36) -band 0xFFFFFFFFL)
+        if (($tag -band 0x20000000u) -eq 0 -and ((($tag -band 0xFFFF0FFFu) -eq 0x9000001Au) -or $tag -eq 0x80000013u -or $tag -eq 0x80000017u)) { return $null }
+        return $tag.ToString('X8')
+    } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($data) }
+}
 $integrityManifest = Join-Path $PSScriptRoot 'PackageIntegrity.psd1'
 $integrityVerifier = Join-Path $PSScriptRoot 'src\Test-PackageIntegrity.ps1'
 $integrityResult = $null
@@ -514,8 +578,8 @@ if (Microsoft.PowerShell.Management\Test-Path -LiteralPath $integrityManifest) {
     if (-not (Microsoft.PowerShell.Management\Test-Path -LiteralPath $integrityVerifier -PathType Leaf)) { throw 'Package integrity: the verifier src\Test-PackageIntegrity.ps1 is missing. Use the complete release ZIP: extract it again and unblock it.' }
     $integrityCursor = [IO.Path]::GetFullPath($integrityVerifier)
     while ($integrityCursor) {
-        $integrityItem = Microsoft.PowerShell.Management\Get-Item -LiteralPath $integrityCursor -Force -ErrorAction Stop
-        if ($integrityItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Package integrity: reparse point: $integrityCursor" }
+        $refusedTag = Get-EntryRefusedReparseTag $integrityCursor
+        if ($refusedTag) { throw "Package integrity: reparse point that is not accepted (tag 0x$refusedTag): $integrityCursor" }
         $integrityCursor = [IO.Path]::GetDirectoryName($integrityCursor)
     }
     $integritySignature = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $integrityVerifier -ErrorAction Stop
@@ -525,10 +589,12 @@ if (Microsoft.PowerShell.Management\Test-Path -LiteralPath $integrityManifest) {
         throw 'Package integrity: unsigned development package (the verifier does not carry the trusted, timestamped owner signature). Use the complete release ZIP (https://github.com/Nico77600/TeamsTransfer/releases/latest): extract it again and unblock it. A source checkout or a development package is started with -DevelopmentMode.'
     }
     $integrityResult = if ($DevelopmentMode) { & $integrityVerifier -Root $PSScriptRoot -DevelopmentMode } else { & $integrityVerifier -Root $PSScriptRoot -Distribution }
+    [AppDomain]::CurrentDomain.SetData('TeamsTransfer.IntegrityVerifiedRoot', $PSScriptRoot)
 } elseif (-not $DevelopmentMode) {
     throw 'Package integrity: PackageIntegrity.psd1 is missing. Use the complete release ZIP (https://github.com/Nico77600/TeamsTransfer/releases/latest): extract it again and unblock it. A source checkout is started with -DevelopmentMode.'
 } elseif (Microsoft.PowerShell.Management\Test-Path -LiteralPath $integrityVerifier -PathType Leaf) {
     $integrityResult = & $integrityVerifier -Root $PSScriptRoot -DevelopmentMode
+    [AppDomain]::CurrentDomain.SetData('TeamsTransfer.IntegrityVerifiedRoot', $PSScriptRoot)
 }
 if ($integrityResult -and [string]$integrityResult.Status -ne 'Valid') {
     Write-Warning "DevelopmentMode ($($integrityResult.Status)): $($integrityResult.Message)"
@@ -591,7 +657,7 @@ foreach ($shared in @{ Lot = 'Ghosts', 'CopyFiles', 'Verify', 'Report'; Slices =
 foreach ($own in 'Remove', 'Purge', 'CreateTrackingGroup', 'UsageLocation') { $parameterModes[$own] = @('Ghosts') }
 foreach ($own in 'FileParallelism', 'ChunkSizeMB', 'NoShare') { $parameterModes[$own] = @('CopyFiles') }
 foreach ($own in 'SampleSize', 'StrictCounts', 'AllowExtra', 'NoLotUpdate') { $parameterModes[$own] = @('Verify') }
-foreach ($own in 'CancelLot', 'Reason') { $parameterModes[$own] = @('Status') }
+foreach ($own in 'CancelLot', 'PauseLot', 'ResumeLot', 'CloseLot', 'Reason') { $parameterModes[$own] = @('Status') }
 #endregion
 
 #region 3. Functions of the entry script -------------------------------------------------------------
@@ -654,33 +720,10 @@ function Save-RunReport {
     $stem = Join-Path $Folder "TeamsTransfer_$Mode"
     $csv = [Collections.Generic.List[string]]::new()
     $csv.Add('Name,Value')
-    foreach ($k in $Counts.Keys) { $csv.Add(('"{0}","{1}"' -f ([string]$k).Replace('"', '""'), ([string]$Counts[$k]).Replace('"', '""'))) }
+    foreach ($k in $Counts.Keys) { $csv.Add(('{0},{1}' -f (Format-TmtCsvCell $k), (Format-TmtCsvCell $Counts[$k]))) }
     [IO.File]::WriteAllText("$stem.csv", ($csv -join "`r`n") + "`r`n", $utf8)
     if ($null -ne $Detail) { [IO.File]::WriteAllText("$stem.json", ($Detail | ConvertTo-Json -Depth 8), $utf8) }
-    $enc = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }
-    $rows = ($Counts.Keys | ForEach-Object { '<tr><th scope="row">{0}</th><td>{1}</td></tr>' -f (& $enc $_), (& $enc $(if ($Counts[$_] -is [long] -or $Counts[$_] -is [int]) { Format-TmtNumber $Counts[$_] } else { $Counts[$_] })) }) -join "`n"
-    $noteHtml = if ($Notes) { '<h2>Notes</h2><pre>' + (& $enc ($Notes -join "`n")) + '</pre>' } else { '' }
-    $html = @"
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teams Transfer - $(& $enc $Mode) report</title>
-<style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#1b1b1f;--muted:#5f6368;--line:#d9dbe0}
-@media (prefers-color-scheme:dark){:root{--bg:#1b1b1f;--fg:#ececf1;--muted:#a0a3ab;--line:#3a3b42}}
-body{background:var(--bg);color:var(--fg);font:15px/1.5 "Segoe UI",system-ui,sans-serif;margin:0 auto;padding:24px 16px;max-width:760px}
-h1{font-size:22px;margin:0 0 4px}p{color:var(--muted);margin:0 0 20px}table{border-collapse:collapse;width:100%}
-th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}th{font-weight:600;width:55%}td{font-variant-numeric:tabular-nums}
-pre{white-space:pre-wrap;border:1px solid var(--line);padding:10px;border-radius:6px}
-</style></head><body>
-<h1>Teams Transfer - $(& $enc $Mode)</h1>
-<p>v$($script:ToolVersionText) &middot; $(& $enc $script:runStart.ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)) &middot; store $(& $enc $script:StoreRootResolved)</p>
-<table>
-$rows
-</table>
-$noteHtml
-</body></html>
-"@
-    [IO.File]::WriteAllText("$stem.html", $html, $utf8)
+    [void](Write-TmtJobHtmlReport -OutputPath "$stem.html" -Mode $Mode -Title "Teams Transfer - $Mode" -StoreRoot $script:StoreRootResolved -Lot $Lot -Version $script:ToolVersionText -Counts $Counts -Notes $Notes -EventsPath $script:activeEventsFile)
     return $Folder
 }
 
@@ -738,6 +781,61 @@ $logPath = $null
 try { $logPath = Start-TmtLog -Directory $LogFolder -RetentionDays $retention } catch { Write-Warning "No log file ($LogFolder): $($_.Exception.Message)" }
 if ($integrityResult -and [string]$integrityResult.Status -ne 'Valid') { Write-TmtLog WARN "Package integrity ($($integrityResult.Status)): $($integrityResult.Message)" }
 
+# Job management actions (-RemoveJob / -ResumeJob) short-circuit before mode dispatch.
+if ($RemoveJob -and $ResumeJob) { throw '-RemoveJob and -ResumeJob cannot be combined.' }
+if ($RemoveJob) {
+    $plan = Get-TmtJobRemovalPlan -OutRoot $script:outRoot -Name $RemoveJob
+    if (-not $plan.CanDelete) { throw $plan.RefuseWhy }
+    if ($whatIf) {
+        Write-TmtItem SKIP "WhatIf: it would delete job folder $($plan.Folder) ($($plan.FileCount) file(s)). $($plan.Assurance)"
+        Stop-TmtLog; exit 0
+    }
+    if (-not $skipConfirmation) {
+        $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+        if (-not $interactive) { throw '-RemoveJob needs a confirmation and this session is not interactive: add -Force for an unattended run.' }
+        if (-not $PSCmdlet.ShouldContinue("Delete job folder '$($plan.Job.Name)' ($($plan.FileCount) file(s))? $($plan.Assurance)", 'Teams Transfer - Delete job')) {
+            Write-TmtItem SKIP 'Cancelled by the operator: the job folder is unchanged.'
+            Stop-TmtLog; exit 0
+        }
+    }
+    [void](Remove-TmtJob -OutRoot $script:outRoot -Name $RemoveJob -Confirm:$false)
+    Write-TmtOk "Job folder deleted: $($plan.Folder)" -Icon Done
+    Stop-TmtLog; exit 0
+}
+if ($ResumeJob) {
+    $job = Find-TmtJob -OutRoot $script:outRoot -Name $ResumeJob
+    $jobsRootPath = Get-TmtJobsRoot -OutRoot $script:outRoot
+    if (-not $job) { throw "Job '$ResumeJob' not found under $jobsRootPath (-Mode Status lists the jobs)." }
+    if ($job.Alive) { throw "Job '$($job.Name)' is still running in another process." }
+    $req = Read-TmtJobRequest -JobFolder $job.Folder
+    if (-not $req -or -not $req['parameters']) { throw "Job '$($job.Name)' has no saved command (request.json is missing or empty)." }
+    $resumeInfo = Get-TmtJobResumeText -Job $job
+    Write-TmtInfo "Resuming job $($job.Name) ($($job.Mode)): $($resumeInfo.RestartsAt)"
+    Write-TmtDetail "Already done: $($resumeInfo.AlreadyDone)"
+    Write-TmtDetail "Checked again: $($resumeInfo.CheckedAgain)"
+    $replay = @{}
+    foreach ($kv in $req['parameters'].GetEnumerator()) { $replay[$kv.Key] = $kv.Value }
+    $replay['JobId'] = $job.Name
+    if ($DevelopmentMode) { $replay['DevelopmentMode'] = $true }
+    if ($KeepAwake) { $replay['KeepAwake'] = $true }
+    if ($whatIf) { $replay['WhatIf'] = $true }
+    if ($PassThru) { $replay['PassThru'] = $true }
+    $prevLoc = (Get-Location).ProviderPath
+    $wd = [string]$req['workingDirectory']
+    Stop-TmtLog
+    try {
+        if ($wd -and (Test-Path -LiteralPath $wd -PathType Container)) { Set-Location -LiteralPath $wd }
+        & $PSCommandPath @replay
+        exit $LASTEXITCODE
+    } finally {
+        if ($prevLoc -and (Test-Path -LiteralPath $prevLoc -PathType Container)) { Set-Location -LiteralPath $prevLoc }
+    }
+}
+
+$script:activeEventsFile = $null
+$script:activeJob = $null
+$script:keepAwakeHandle = $null
+
 $subtitle = switch ($Mode) {
     'Assess'    { 'Measures a sample of the tenant and estimates the migration (read only)' }
     'Inventory' { 'Lists users, chats, teams and channels into the local store' }
@@ -790,9 +888,14 @@ try {
         }
     }
     if ($Window -and ($From -or $To)) { throw '-Window and -From / -To are alternatives: give one of them.' }
+    $lotActions = @($CancelLot, $PauseLot, $ResumeLot, $CloseLot | Where-Object { $_ }).Count
+    if ($lotActions -gt 1) { throw '-CancelLot, -PauseLot, -ResumeLot and -CloseLot are mutually exclusive: give one of them.' }
     if ($CancelLot -and -not $Lot) { throw '-CancelLot needs the lot to cancel: add -Lot <name> (-Mode Status lists the lots).' }
-    if ($Reason -and -not $CancelLot) { throw '-Reason applies to -CancelLot.' }
-    if ($Mode -eq 'Status' -and $PSBoundParameters.ContainsKey('Force') -and -not $CancelLot) { throw '-Force applies to -Mode Status only with -CancelLot (cancelling a lot asks a confirmation).' }
+    if ($PauseLot -and -not $Lot) { throw '-PauseLot needs the lot to pause: add -Lot <name> (-Mode Status lists the lots).' }
+    if ($ResumeLot -and -not $Lot) { throw '-ResumeLot needs the lot to resume: add -Lot <name> (-Mode Status lists the lots).' }
+    if ($CloseLot -and -not $Lot) { throw '-CloseLot needs the lot to close: add -Lot <name> (-Mode Status lists the lots).' }
+    if ($Reason -and $lotActions -eq 0) { throw '-Reason applies to -CancelLot, -PauseLot, -ResumeLot or -CloseLot.' }
+    if ($Mode -eq 'Status' -and $PSBoundParameters.ContainsKey('Force') -and -not ($CancelLot -or $CloseLot)) { throw '-Force applies to -Mode Status only with -CancelLot or -CloseLot (which ask a confirmation).' }
     if ($Lot -and ($Users -or $Teams) -and $Mode -ne 'Plan') { throw '-Lot already names the users and teams of the run: do not combine it with -Users / -Teams (with -Mode Plan they create the lot; with -Mode Export use -LotFile).' }
     if ($LotFile -and $Mode -eq 'Export' -and -not $Lot) { throw '-LotFile needs the name of the lot to create: add -Lot <name> (with -Mode Plan the name is optional).' }
     if ($LotFile -and -not (Test-Path -LiteralPath $LotFile -PathType Leaf)) { throw "-LotFile: file not found: $LotFile" }
@@ -826,6 +929,25 @@ try {
         throw "Mode $Mode is not implemented yet. Nothing was read and nothing was written."
     }
 
+    # Start keep-awake, run finished-job retention and open structured job tracking for real runs.
+    if ($KeepAwake) { $script:keepAwakeHandle = Start-TmtKeepAwake }
+    $jobRetention = if ($config.ContainsKey('Jobs') -and $null -ne $config.Jobs.RetentionDays) { [int]$config.Jobs.RetentionDays } else { 90 }
+    try { [void](Invoke-TmtJobRetention -OutRoot $script:outRoot -RetentionDays $jobRetention) } catch { Write-Verbose "Job retention: $($_.Exception.Message)" }
+    if (-not $whatIf -and ($Mode -ne 'Status' -or $EventsFile)) {
+        if ($EventsFile) {
+            $script:activeEventsFile = [IO.Path]::GetFullPath($EventsFile)
+            $jobDir = Split-Path $script:activeEventsFile -Parent
+            $script:activeJob = [pscustomobject]@{ Id = $(if ($JobId) { $JobId } else { Split-Path $jobDir -Leaf }); Name = (Split-Path $jobDir -Leaf); Folder = $jobDir; EventsFile = $script:activeEventsFile }
+        } else {
+            $script:activeJob = New-TmtCliJob -OutRoot $script:outRoot -Mode $Mode -CommandLine (Format-RunCommand) -BoundParameters $script:BoundParameters -JobId $JobId -Lot $Lot -Store $(if ($Mode -ne 'Assess') { $script:StoreRootResolved } else { '' })
+            $script:activeEventsFile = $script:activeJob.EventsFile
+        }
+        $srcTenant = if ($Mode -in 'Assess', 'Inventory', 'Export', 'Files') { [string]$config.Source.TenantId } else { '' }
+        $dstTenant = if ($Mode -in 'Plan', 'Ghosts', 'CopyFiles', 'Import', 'Verify') { [string]$config.Target.TenantId } else { '' }
+        $jobTitle = if ($Lot) { "$Mode - lot $Lot" } else { "$Mode" }
+        [void](Open-TmtEventLog -Path $script:activeEventsFile -JobId $script:activeJob.Id -Mode $Mode -Task $Mode -Title $jobTitle -Lot $Lot -Store $(if ($Mode -ne 'Assess') { $script:StoreRootResolved } else { '' }) -Source $srcTenant -Destination $dstTenant -LogPath $logPath)
+    }
+
     if ($whatIf -and $Mode -in $localModes) {
         # WhatIf on a local mode: the plan, without starting the engine.
         Write-TmtStep 'Planning the run' -Number 1 -Total 1 -Icon Plan
@@ -854,12 +976,13 @@ try {
                 Write-TmtOk "Configuration: $cfgFile$(if (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($cfgFile, '.local.psd1'))) { ' (+ local file)' })"
                 foreach ($side in 'Source', 'Target') {
                     $s = $config[$side]
-                    if ($s.TenantId -and $s.ClientId -and $s.CertificateThumbprint) { Write-TmtInfo "${side}: tenant $($s.TenantId), app $($s.ClientId), certificate configured" }
+                    if ($s.TenantId -and $s.ClientId -and ($s.CertificateThumbprint -or $s.CertificatePath)) { Write-TmtInfo "${side}: tenant $($s.TenantId), app $($s.ClientId), certificate configured" }
                     else { Write-TmtInfo "${side}: not configured (fill config\TeamsTransfer.config.local.psd1)" }
                 }
                 Write-TmtStep 'Reading the store' -Number 2 -Total 2 -Icon Store
                 if (Test-Path -LiteralPath (Join-Path $script:StoreRootResolved 'catalog.db')) {
-                    $store = if ($CancelLot) { Open-RunStore -MustExist } else { Open-RunStore -ReadOnly }
+                    $needsWrite = [bool]($CancelLot -or $PauseLot -or $ResumeLot -or $CloseLot)
+                    $store = if ($needsWrite) { Open-RunStore -MustExist } else { Open-RunStore -ReadOnly }
                     $statusLotId = $null
                     if ($CancelLot) {
                         # a write to the LOCAL store only (never the tenant): it asks a confirmation unless -Force
@@ -877,6 +1000,43 @@ try {
                             try { $cancelled = $store.CancelLot([long]$cl.Id, $(if ($Reason) { $Reason } else { 'cancelled by the operator' })) }
                             catch [InvalidOperationException] { throw $_.Exception.Message }
                             Write-TmtOk "Lot $Lot cancelled ($(Format-TmtNumber $clItems) item(s) and their coverage released; kept as $($cancelled.Name))" -Icon Done
+                        }
+                    } elseif ($PauseLot) {
+                        $pl = $store.GetLot($Lot)
+                        if ($null -eq $pl) { throw "Lot '$Lot' not found in the store (-Mode Status lists the lots)." }
+                        $statusLotId = $pl.Id
+                        if ($whatIf) { Write-TmtItem SKIP "WhatIf: it would pause lot $Lot (currently $($pl.State))" }
+                        else {
+                            try { [void]$store.TransitionLot([long]$pl.Id, [TeamsTransfer.LotState]::Paused, $(if ($Reason) { $Reason } else { 'paused by the operator' })) }
+                            catch [InvalidOperationException] { throw $_.Exception.Message }
+                            Write-TmtOk "Lot $Lot paused (was $($pl.State); use -Mode Status -Lot '$Lot' -ResumeLot to resume)" -Icon Done
+                        }
+                    } elseif ($ResumeLot) {
+                        $rl = $store.GetLot($Lot)
+                        if ($null -eq $rl) { throw "Lot '$Lot' not found in the store (-Mode Status lists the lots)." }
+                        $statusLotId = $rl.Id
+                        if ([string]$rl.State -ne 'Paused') { throw "Lot '$Lot' is in state $($rl.State), not Paused." }
+                        if ($null -eq $rl.PreviousState) { throw "Lot '$Lot' has no recorded previous state to resume to." }
+                        if ($whatIf) { Write-TmtItem SKIP "WhatIf: it would resume lot $Lot from Paused back to $($rl.PreviousState)" }
+                        else {
+                            try { [void]$store.TransitionLot([long]$rl.Id, ([TeamsTransfer.LotState]$rl.PreviousState), $(if ($Reason) { $Reason } else { 'resumed by the operator' })) }
+                            catch [InvalidOperationException] { throw $_.Exception.Message }
+                            Write-TmtOk "Lot $Lot resumed to $($rl.PreviousState)" -Icon Done
+                        }
+                    } elseif ($CloseLot) {
+                        $xl = $store.GetLot($Lot)
+                        if ($null -eq $xl) { throw "Lot '$Lot' not found in the store (-Mode Status lists the lots)." }
+                        $statusLotId = $xl.Id
+                        if ($whatIf) { Write-TmtItem SKIP "WhatIf: it would close lot $Lot (currently $($xl.State))" }
+                        else {
+                            if (-not $skipConfirmation) {
+                                $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+                                if (-not $interactive) { throw '-CloseLot needs a confirmation and this session is not interactive: add -Force for an unattended run.' }
+                                if (-not $PSCmdlet.ShouldContinue("Close lot '$Lot' ($($xl.State))? Closed is a final state; nothing is changed in any tenant.", 'Teams Transfer - Close lot')) { throw 'Cancelled by the operator: the lot is unchanged.' }
+                            }
+                            try { [void]$store.TransitionLot([long]$xl.Id, [TeamsTransfer.LotState]::Closed, $(if ($Reason) { $Reason } else { 'closed by the operator' })) }
+                            catch [InvalidOperationException] { throw $_.Exception.Message }
+                            Write-TmtOk "Lot $Lot closed" -Icon Done
                         }
                     }
                     $st = Get-TmtStoreStatus -Store $store
@@ -897,6 +1057,17 @@ try {
                 } else {
                     Write-TmtItem SKIP "No store at $($script:StoreRootResolved) yet."
                     $script:next = '.\Invoke-TeamsTransfer.ps1 -Mode Inventory'
+                }
+                $jobListing = Get-TmtJobListing -OutRoot $script:outRoot -FinishedLimit 5
+                if ($jobListing.Unfinished.Count -gt 0) {
+                    Write-TmtInfo "Jobs not finished yet: $(Format-TmtNumber $jobListing.Unfinished.Count) (continue with -ResumeJob <name> or delete with -RemoveJob <name>)"
+                    foreach ($uj in ($jobListing.Unfinished | Select-Object -First 5)) {
+                        Write-TmtDetail "$($uj.Name) ($($uj.Mode)): $($uj.Why)$(if ($uj.Progress) { " - $($uj.Progress)" })"
+                    }
+                    if ($jobListing.Unfinished.Count -gt 5) { Write-TmtDetail "and $(Format-TmtNumber ($jobListing.Unfinished.Count - 5)) more" }
+                } elseif ($jobListing.FinishedTotal -gt 0) {
+                    $overviewPath = Join-Path (Get-TmtJobsRoot -OutRoot $script:outRoot) 'overview.html'
+                    Write-TmtInfo "Recorded jobs: $(Format-TmtNumber $jobListing.FinishedTotal) finished (overview: $overviewPath)"
                 }
             }
 
@@ -985,7 +1156,6 @@ try {
                     Write-TmtWarn "$(Format-TmtNumber $r.UnitsFailed) unit(s) failed, $(Format-TmtNumber $r.Errors.Count) error(s): retried by the next run"
                     foreach ($e in ($r.Errors | Select-Object -First 5)) { Write-TmtDetail "$($e.Scope): $($e.ErrorCode) $($e.Message)" }
                 }
-                $filesNote = @()
                 if ($r.PSObject.Properties['Files'] -and $r.Files) {
                     $f = $r.Files
                     $script:counts.files = [long]$f.Downloaded; $script:counts.fileBytes = Format-TmtBytes $f.Bytes
@@ -1446,7 +1616,24 @@ try {
     }
 } finally {
     # The card is always written, after success, a stop or an error.
+    Stop-TmtKeepAwake
     if ($null -ne $store) { try { $store.Dispose() } catch { Write-TmtLog WARN "The store could not be closed cleanly: $($_.Exception.Message)" } }
+    if ($script:activeJob) {
+        try {
+            $jobReason = if ($exitCode -eq 2 -and (Test-StopRequested)) { 'stopped' } elseif ($exitCode -eq 2) { 'resumable' } elseif ($exitCode -eq 3) { 'attention' } else { '' }
+            $nextHint = if ($exitCode -eq 2 -and -not $script:next) { ".\Invoke-TeamsTransfer.ps1 -ResumeJob '$($script:activeJob.Name)'" } else { $script:next }
+            Write-TmtJobResult -ExitCode $exitCode -Counts $script:counts -Next $nextHint -Reason $jobReason -Report $script:reportPath -ErrorMessage $failure
+            Close-TmtEventLog
+            $jobHtml = Join-Path $script:activeJob.Folder 'report.html'
+            [void](Write-TmtJobHtmlReport -OutputPath $jobHtml -Mode $Mode -Title $(if ($Lot) { "$Mode - lot $Lot" } else { "Teams Transfer - $Mode" }) -StoreRoot $script:StoreRootResolved -Lot $Lot -Version $script:ToolVersionText -ExitCode $exitCode -Summary $(if ($failure) { $failure } else { Get-TmtExitMeaning $exitCode }) -Next $nextHint -DurationSeconds $runClock.Elapsed.TotalSeconds -Counts $script:counts -EventsPath $script:activeEventsFile)
+            [void](Write-TmtJobOverview -OutRoot $script:outRoot)
+        } catch {
+            Close-TmtEventLog
+            Write-Verbose "Job report write skipped: $($_.Exception.Message)"
+        }
+    } else {
+        Close-TmtEventLog
+    }
     try {
         if ($exitCode -eq 2 -and $null -ne $caught -and -not $script:next) { $script:next = 'Run the same command again to resume' }
         Write-TmtEndCard -Mode $Mode -ExitCode $exitCode -Failure $failure -Counts $script:counts -Planned:($whatIf -or ($isWriteMode -and $dryRun)) `
@@ -1469,10 +1656,10 @@ if ($exitCode -eq 1 -and $caught) { throw $caught }
 exit $exitCode
 
 # SIG # Begin signature block
-# MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImKQYJKoZIhvcNAQcCoIImGjCCJhYCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDdK8Smgh3oKpBR
-# PebGhlE2UkI2NPmszBcZVIaIUrC426CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDvOC+vfV+0ViAy
+# 0ftDD9Ba5BjLqMPFUoRHON50remhpaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1544,28 +1731,28 @@ exit $exitCode
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIYETCCGA0CAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIYEDCCGAwCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCyYjILZwDe
-# VcsL6ZR4WguurWYHiNSOSZDpf4nzmSuZpDANBgkqhkiG9w0BAQEFAASCAgACu8hF
-# E9bHuGx79rNpL2otRjwx8s2QBTc2IuqXDwwS7nMwjjS8NCAjEMxXRbFsPHNmL0cZ
-# IJG6tzXixnf0prhWjifotiQ9FZTSxl9sQrQyvn8pvvrkICwVzFzScn7DNxyZHscy
-# 9L6q/C9Ry37YIvasI+8Fzv/lpqnXb4Ny0sKgj/983gaW2zSi7ZDL6dqiNBkktdvI
-# h7dKc378IYrxWu41kQoG6px+NpnbIo3sUX3Z36dr6n+SEGYl3iwYnhGDLZ+k0Fo1
-# 9/4eG66Nc0kNSJGTnn4Y+h5lOnp7pXaPsJEFO0FO5sB2yztv7rFoejyeKoG2iLRE
-# eM2ZII/wpDqiIMrLN/iCvU4ZoNVDofombVtyXg8cCgxFYIo74PtWksbnQIyDrFSj
-# aAkLUCTM3jJZG2+WcQFSYF2S3RaHvj2IztltYhvFn6bV7B0F4EczYJUfamNN92QE
-# JGpC0SJQOjwRPd92I06W1VSJQfndbyMA/Wo6Gs5dydWliuTPH47J7B/nA9ITM0zu
-# xj/oCuCy7c5PKppNkdkY/7LNVrrUM+DhVPuKGgk/X5r/ODnM1kfYuhQUfPUXd7im
-# 8VQX/r2/sHllnkHvjiFKdb3MJ+0Yk8RSrK0UrpgGaGtvZ4/FetO2uebGFW+JK+KE
-# f+JrzhIIYMA2kS0McZcPy4ZYnxAigEuHH/NcUKGCFM4wghTKBgorBgEEAYI3AwMB
-# MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBJ9mMWTrYJ
+# JsV9Wpes/OUC4MKJdzwvn2NxYP6GcLvx8DANBgkqhkiG9w0BAQEFAASCAgBdRd3/
+# mFfn1s6na59WGwl5Q9D2UI9aUrNU20yYCumWep6I5kFPxyVeqMU12k8P/kJvpFNe
+# VfGeHQvJ8b/mqVLtOJZAHSnMVoEDPZKeoVCgnNZcSdPMCLUnx5sq20B8LvTStOpZ
+# iOysrUNU9md63u9KizWV4e/Qss6edEUkXoKj3jslSp448FpITEXKOCT/1fjA1yL8
+# YFV5CONrGVk0Yjsm6B6fNySxm2zmtegWdznRnvHp+biSlUZmIBOivKPsM1b+o5bx
+# Gow6kAz/KsxHqlJhvaL/PYCXarsUsflnO6P4XhN3g9AqbqN/3MmeW9d4nerYTYqj
+# Galt1Ne8zUuwV4P1bRggMHHFG9iI6yCGNBVZ+lTKPs/9idGNa2/s32ssB1rd20K2
+# rE7GefgepyH+Sv9rMeb4XTKYPRq3DdgUG2a96Jfnc7MeGiohxeOQa/ktMd12Qe0w
+# WhOgv/9v/2q63jDAOLs273UimIPq8cxT0a4yt2etOzI8D/Z9wl4JQIjO+9vr590H
+# PavxYw/qRonCgJMwBEgS/Ei/VOMkPTNEPRVoa0a1bkqBMHNDr7KLAohKb/bOM7dn
+# eJHaROd20PQR1tKNpPSph4FtTZ/z+BBB+xBoHPHVB9dkPJQE5XHvfOHLkw5qCCtS
+# mxSeupswTOanSw65JKRpUeQF88cOx2aemNlJ/qGCFM0wghTJBgorBgEEAYI3AwMB
+# MYIUuTCCFLUGCSqGSIb3DQEHAqCCFKYwghSiAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIDcP7iL9OUty7vCdd7PaA9eAe2XLYt6sNnSHLgoRfPHlAggyuX2NDHg/
-# 9xgPMjAyNjExMTIxNzIwNThaMAMCAQECEC0ljHMoGUKTbXwFVzUwIcKgghGnMIIE
+# BAIBBQAEIEESTiCd/1/vO0Aip5bR6N45ehRhCSVLbUxvjmS8560tAggd7h4Q1qv6
+# RhgPMjAyNjEyMDIxMDI1MjlaMAMCAQECECfER/EAd7xUeS7HVdv58SOgghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -1660,17 +1847,17 @@ exit $exitCode
 # rDMtXndUg3qhJL4pA3ZUlo7w5lM5ml+A7ijr/3Gk2v4QRoDeE2ShmTXdHgtqo8L/
 # fT119mYcETycE2NYGRXsBl3N0rzDsHRr8P3TrprqhRrX04iS0P7eQ+lDxgS3yhGn
 # 3OzWGhDt9Gf2x1qe0/qdhFAVOkXxzMZz4Uat6xsAfzX0+/m8GEKW5Ojw/HY+kLvV
-# wzSPOzGCAlYwggJSAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
+# wzSPOzGCAlUwggJRAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjA1OFowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIJZm
-# Ru4Cdn91kSmxOaKTZ6UJ13tsCmVjrUJoKL848iQQMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjUyOVowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIAq0
+# AA7JaRB9v+iRswCMsKeNgkwmuK+Ta2MCHCG1GYagMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEAnJE+f+uyMsv7/GPQR/Ps+2ER6WiNcwRJjQEEuJCAWI8CICHa
-# AGH1j+Lhf8WKOHAn0espiTJvZITP/S4bvPQD9ihr
+# zj0EAwIERjBEAiBMhhQoJE5k3s0i+sanl3GCFtItujprO+GXwYyNtHwUdwIgEQE5
+# aBPYvuV0rfimRek6C6e5Xk/zgVGHY556teY23pI=
 # SIG # End signature block

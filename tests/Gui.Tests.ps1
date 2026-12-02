@@ -6,7 +6,7 @@
 
 BeforeDiscovery {
     $script:PackageRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'package'
-    $script:CanRun = $IsWindows -and [Environment]::UserInteractive -and (Test-Path -LiteralPath (Join-Path $script:PackageRoot 'lib\gui\Wpf.Ui.dll')) -and
+    $script:CanRun = $IsWindows -and [Environment]::UserInteractive -and ($PSVersionTable.PSVersion -ge [version]'7.6') -and
         (Test-Path -LiteralPath (Join-Path $script:PackageRoot 'demo\SyntheticTenant.cs'))
 }
 
@@ -25,7 +25,7 @@ try {
     $T.Window.Show()
     [void](Wait-TtgUi -MinimumMilliseconds 500)
     $S = $out.Steps
-    $S.Built = @{ DemoBadge = [string]$T.Ui.DemoBadge.Visibility; Title = $T.Window.Title; Errors = $T.Errors.Count; IsFluent = ($T.Window -is [Wpf.Ui.Controls.FluentWindow]); Step = $T.Step; Stepper = @($T.Ui.StepperHost.Children | Where-Object { $_.Tag -is [int] }).Count }
+    $S.Built = @{ DemoBadge = [string]$T.Ui.DemoBadge.Visibility; Title = $T.Window.Title; Errors = $T.Errors.Count; IsFluent = ($T.Window -is [System.Windows.Window] -and $T.App.ThemeMode -ne [System.Windows.ThemeMode]::None); Step = $T.Step; Stepper = @($T.Ui.StepperHost.Children | Where-Object { $_.Tag -is [int] }).Count; HasHelp = ($null -ne $T.Ui.HelpGuide -and $null -ne $T.Ui.HelpRelease -and $null -ne $T.Ui.AllJobsButton) }
 
     function Wait-Chain { $ok = Wait-TtgUi -Until { $c = (Get-TtgState).Chain; (-not $c) -or $c.Done } -TimeoutSeconds 300; if (-not $ok) { throw 'chain timeout' }; [void](Wait-TtgUi -MinimumMilliseconds 400) }
 
@@ -135,12 +135,12 @@ try {
         $sum = 0.0; $n = 0
         for ($x = 4; $x -lt $bmp.Width; $x += 9) { for ($y = 4; $y -lt $bmp.Height; $y += 9) { $p = $bmp.GetPixel($x, $y); $sum += (0.299 * $p.R + 0.587 * $p.G + 0.114 * $p.B); $n++ } }
         $src = [System.Windows.PresentationSource]::FromVisual($T.Window); $m = $src.CompositionTarget.TransformToDevice
-        $btn = $T.Ui.PrimaryButton; $pt = $btn.TransformToAncestor($T.Window).Transform([System.Windows.Point]::new(12, $btn.ActualHeight / 2))
-        $sx = $bmp.Width / $T.Window.ActualWidth; $sy = $bmp.Height / $T.Window.ActualHeight
-        $bp = $bmp.GetPixel([Math]::Min($bmp.Width - 1, [int]($pt.X * $sx)), [Math]::Min($bmp.Height - 1, [int]($pt.Y * $sy)))
+        $btn = $T.Ui.PrimaryButton; $root = $T.Window.Content; $pt = $btn.TransformToAncestor($root).Transform([System.Windows.Point]::new(12, $btn.ActualHeight / 2))
+        $sx = $bmp.Width / $root.ActualWidth; $sy = $sx; $yo = [Math]::Max(0, $bmp.Height - $root.ActualHeight * $sy)
+        $bp = $bmp.GetPixel([Math]::Min($bmp.Width - 1, [int]($pt.X * $sx)), [Math]::Min($bmp.Height - 1, [int]($pt.Y * $sy + $yo)))
         $card = $T.Pages.Task.Root.FindName('TaskCards').Children | Where-Object { $_.Tag -eq 'Export' } | Select-Object -First 1
-        $cp = $card.TransformToAncestor($T.Window).Transform([System.Windows.Point]::new(3, $card.ActualHeight / 2))
-        $edge = $bmp.GetPixel([Math]::Min($bmp.Width - 1, [int]($cp.X * $sx)), [Math]::Min($bmp.Height - 1, [int]($cp.Y * $sy)))
+        $cp = $card.TransformToAncestor($root).Transform([System.Windows.Point]::new(3, $card.ActualHeight / 2))
+        $edge = $bmp.GetPixel([Math]::Min($bmp.Width - 1, [int]($cp.X * $sx)), [Math]::Min($bmp.Height - 1, [int]($cp.Y * $sy + $yo)))
         $S.Live = @{ Mean = [Math]::Round($sum / $n, 1); Width = $bmp.Width; Button = @($bp.R, $bp.G, $bp.B); SelectedCardEdge = @($edge.R, $edge.G, $edge.B) }
     } finally { $bmp.Dispose() }
 
@@ -193,7 +193,7 @@ try {
 $out | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Work 'result.json') -Encoding utf8
 '@
     Set-Content -LiteralPath (Join-Path $script:Work 'driver.ps1') -Value $driver -Encoding utf8
-    if ($script:CanRun -or ($IsWindows -and [Environment]::UserInteractive -and (Test-Path -LiteralPath (Join-Path $script:PackageRoot 'lib\gui\Wpf.Ui.dll')))) {
+    if ($script:CanRun -or ($IsWindows -and [Environment]::UserInteractive -and ($PSVersionTable.PSVersion -ge [version]'7.6'))) {
         $pwsh = (Get-Process -Id $PID).Path
         & $pwsh -NoLogo -NoProfile -STA -File (Join-Path $script:Work 'driver.ps1') -Package $script:PackageRoot -Work $script:Work 2>&1 | Out-Null
         $json = Join-Path $script:Work 'result.json'
@@ -222,7 +222,7 @@ Describe 'Console files' {
     It 'pins the console libraries in the lock file and they match it' {
         $lock = Get-Content -LiteralPath (Join-Path $script:PackageRoot 'dependency-lock.json') -Raw | ConvertFrom-Json
         $lock.packages.id | Should -Contain 'Microsoft.Web.WebView2'
-        $lock.packages.id | Should -Contain 'WPF-UI'
+        $lock.packages.id | Should -Not -Contain 'WPF-UI'
         foreach ($p in $lock.packages) {
             $p.sha512 | Should -Not -BeNullOrEmpty
             foreach ($f in $p.selectedFiles) {

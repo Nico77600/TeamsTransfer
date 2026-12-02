@@ -1,10 +1,10 @@
 # Teams Transfer
 
-**Author: Nicolas Fabert (Nico77600)** | Version 1.0.2 | [Latest release](https://github.com/Nico77600/TeamsTransfer/releases/latest) | MIT license
+**Author: Nicolas Fabert (Nico77600)** | Version 1.1.0 | [Latest release](https://github.com/Nico77600/TeamsTransfer/releases/latest) | MIT license
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-banner-dark.svg">
-  <img alt="Teams Transfer 1.0.2: move Microsoft Teams chats and channels between tenants. Export to a verified local store, read it offline, import in lots and waves, ghost accounts keep the original authors, every write is previewed first. PowerShell 7.4+, MIT license. 13 modes in one tool, 5 messages per second per conversation, 0 messages sent twice." src="docs/images/readme-banner-light.svg">
+  <img alt="Teams Transfer 1.1.0: move Microsoft Teams chats and channels between tenants. Export to a verified local store, read it offline, import in lots and waves, ghost accounts keep the original authors, every write is previewed first. PowerShell 7.6+, MIT license. 13 modes in one tool, 5 messages per second per conversation, 0 messages sent twice." src="docs/images/readme-banner-light.svg">
 </picture>
 
 Exports Microsoft Teams chats and channels (messages, reactions, images, files) from a tenant into a verified local store, lets you read them offline in a Teams-like HTML archive, and imports them into a tenant with the Microsoft Graph Teams migration API, in named lots and in waves, with a ghost account for every deleted author and a verification at the end. A guided WPF console and a scriptable command line drive the same engine.
@@ -25,7 +25,7 @@ This folder contains everything needed to run the tool: `Invoke-TeamsTransfer.ps
 
 ## Requirements
 
-- PowerShell 7.4 or later (`pwsh.exe`) on Windows x64. Windows PowerShell 5.1 is refused.
+- PowerShell 7.6 or later (`pwsh.exe`) on Windows x64. Windows PowerShell 5.1 is refused.
 - For the console: the Microsoft Edge WebView2 runtime (installed with Windows 11 and Microsoft 365 Apps, or from the Microsoft WebView2 download page). Without it the console still runs, only the Explorer preview is missing; the archive can always be opened in any current browser.
 - One app registration per side with certificate sign-in and the application permissions listed in the [user guide, chapter 2](docs/TeamsTransfer-UserGuide.md#2-before-you-start) (plain version) and in the [reference guide, chapter 5](docs/TeamsTransfer-Guide.md#5-minimum-permissions-per-mode) (derived from the code):
   - a read-only **source** app: `Chat.Read.All`, `ChannelMessage.Read.All`, `ChatMember.Read.All`, `Team.ReadBasic.All`, `TeamMember.Read.All`, `Channel.ReadBasic.All`, `ChannelMember.Read.All`, `User.Read.All`, `Files.Read.All`, `Sites.Read.All`;
@@ -44,7 +44,7 @@ This folder contains everything needed to run the tool: `Invoke-TeamsTransfer.ps
 
 ## Quick start
 
-Extract the whole ZIP into a writable, access-restricted local folder, for example `D:\Tools`: it creates `D:\Tools\TeamsTransfer-1.0.2`. Open PowerShell 7 in that folder. Fill in `config\TeamsTransfer.config.local.psd1` (tenant ids, application ids, certificate thumbprints; see the user guide), or let the console show you what is missing.
+Extract the whole ZIP into a writable, access-restricted local folder, for example `D:\Tools`: it creates `D:\Tools\TeamsTransfer-1.1.0`. Open PowerShell 7 in that folder. Fill in `config\TeamsTransfer.config.local.psd1` (tenant ids, application ids, certificate thumbprints; see the user guide), or let the console show you what is missing.
 
 - **Use the guided console** (start here)
   - Run: `Start-TeamsTransferConsole.cmd` (or `pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui`)
@@ -128,13 +128,13 @@ Every run writes a log (`TeamsTransfer_yyyyMMdd.log`), numbered steps, and a fin
 - `Start-TeamsTransferConsole.cmd`: Launcher of the guided console (STA PowerShell, WPF).
 - `Invoke-TeamsTransfer.ps1`: Entry script: every mode, the package check and the console.
 - `TeamsTransfer.psd1`, `TeamsTransfer.psm1`: Module manifest and loader.
-- `TeamsTransfer.Console.ps1`, `.Export.ps1`, `.Archive.ps1`, `.Plan.ps1`, `.Import.ps1`, `.Verify.ps1`: Console output, log and the PowerShell surface of each stage.
-- `TeamsTransfer.Gui*.ps1`, `ui\`, `demo\`: The guided console (WPF-UI Fluent XAML pages) and its Demo mode (the demo engine, never loaded by the command-line modes).
-- `src\`: The C# engine sources (Graph client, limiter, store, catalog, export, plan, ghosts, file copy, import, verify, archive), compiled in memory at each start, and the integrity verifier.
-- `templates\`: The Teams-like archive page and its script.
+- `TeamsTransfer.Console.ps1`, `.Export.ps1`, `.Archive.ps1`, `.Plan.ps1`, `.Import.ps1`, `.Verify.ps1`, `.Jobs.ps1`, `.Report.ps1`: Console output, log, structured job lifecycle, HTML reporting and the PowerShell surface of each stage.
+- `TeamsTransfer.Gui*.ps1`, `ui\`, `demo\`: The guided console (native .NET 10 WPF Fluent XAML pages) and its Demo mode (the demo engine, never loaded by the command-line modes).
+- `src\`: The C# engine sources (Graph client, limiter, store, catalog, export, plan, ghosts, file copy, import, verify, archive, structured events), compiled in memory at each start, and the integrity verifier.
+- `templates\`: The Teams-like archive page and its script, plus the HTML job report and overview templates.
 - `schemas\`: The archive data contract (`preview-v1`).
 - `config\`: `TeamsTransfer.config.psd1` (data only, never a secret), `Permissions.psd1` (the permissions each mode needs, per side) and your private `TeamsTransfer.config.local.psd1`.
-- `lib\`, `dependency-lock.json`: Pinned SQLite, WebView2 and WPF-UI libraries with their licenses and hashes.
+- `lib\`, `dependency-lock.json`: Pinned SQLite and WebView2 libraries with their licenses and hashes.
 - `docs\`: User guide and reference guide, Markdown and self-contained HTML, with images.
 - `PackageIntegrity.psd1`: Manifest of every protected file, written by the package builder and signed by the owner for a release.
 - `README.md`, `CHANGELOG.md`, `SECURITY.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md`: Documents and notices.
@@ -161,7 +161,7 @@ The tool reads and writes people's conversations. Treat everything it produces a
 - **Read-only modes.** `Assess`, `Inventory`, `Export`, `Files`, `Plan`, `Verify` and the console's Explorer only read the tenants (the plan and the verification read the target). They write locally: the store, the catalog, the plan folder, the logs and the report folders. `Archive`, `Status` and `Report` read the store only (`Status -CancelLot` changes the local store after a confirmation).
 - **What is written to the target tenant**, and only with `-Apply` (the console asks for a tick and a confirmation): the ghost accounts and their tracking group (`Ghosts`), the files in OneDrive and in the channel libraries and their sharing (`CopyFiles`), and the teams, channels, chats, members and messages (`Import`). Without `-Apply` these modes only preview. `-WhatIf` always wins over `-Apply`. An imported conversation cannot be rolled back.
 - **The offline archive** is self-contained: a strict content security policy forbids every network access, message HTML is cleaned with an allow-list, and links that leave the archive ask before they open. It still contains the full conversations: protect it like the store.
-- The package contains PowerShell scripts, C# sources compiled in memory, and third-party binaries (SQLite, WebView2, WPF-UI). A manifest checks every protected file before anything runs; `config\` and `out\` are not protected.
+- The package contains PowerShell scripts, C# sources compiled in memory, and third-party binaries (SQLite, WebView2). A manifest checks every protected file before anything runs; `config\` and `out\` are not protected.
 
 ## Disclaimer
 

@@ -1,21 +1,21 @@
 ---
 title: Teams Transfer
 subtitle: Reference guide
-version: 1.0.2
+version: 1.1.0
 author: Nicolas Fabert
-updated: 2026-11-10
+updated: 2026-12-01
 badges: Windows x64, Microsoft Graph
 ---
 
 # Teams Transfer — Reference guide
 
-> For the engineer who installs, runs, schedules and troubleshoots the tool. The plain, step-by-step version is the [user guide](TeamsTransfer-UserGuide.md) (file `TeamsTransfer-UserGuide.html`, same `docs` folder). Everything here is derived from the code of version 1.0.2 and from measurements made on real tenants; a statement that comes from a measurement and not from the code is marked *(lab)*.
+> For the engineer who installs, runs, schedules and troubleshoots the tool. The plain, step-by-step version is the [user guide](TeamsTransfer-UserGuide.md) (file `TeamsTransfer-UserGuide.html`, same `docs` folder). Everything here is derived from the code of version 1.1.0 and from measurements made on real tenants; a statement that comes from a measurement and not from the code is marked *(lab)*.
 
 > [!IMPORTANT]
 > Files downloaded from the Internet may be blocked by Windows and fail to run. Check the publisher first (`Invoke-TeamsTransfer.ps1`, Properties, Digital Signatures: `Nicolas Fabert`), then unblock the extracted folder:
 >
 > ```powershell
-> Get-ChildItem "D:\Tools\TeamsTransfer-1.0.2" -Recurse -File -Force | Unblock-File
+> Get-ChildItem "D:\Tools\TeamsTransfer-1.1.0" -Recurse -File -Force | Unblock-File
 > ```
 
 # Part I · Understand
@@ -64,11 +64,11 @@ database | Store | catalog, partitions, content
 | Layer | What it is |
 |---|---|
 | **Entry script** `Invoke-TeamsTransfer.ps1` | Package check, parameter rules (which parameter belongs to which mode), configuration, log, banner, one block per mode, final card, exit code. `-Gui` hands over to the console. |
-| **Module** `TeamsTransfer.psm1` and its parts | `TeamsTransfer.Console.ps1` (colours, icons, banner, steps, log, end card), `.Export.ps1` (configuration, Graph client, inventory, assess, export, files, archive helpers), `.Archive.ps1`, `.Plan.ps1`, `.Import.ps1` (ghosts, file copy, import), `.Verify.ps1` (verify, lot reports). Each function has its comment-based help. |
+| **Module** `TeamsTransfer.psm1` and its parts | `TeamsTransfer.Console.ps1` (colours, icons, banner, steps, log, end card), `.Export.ps1` (configuration, Graph client, inventory, assess, export, files, archive helpers), `.Archive.ps1`, `.Plan.ps1`, `.Import.ps1` (ghosts, file copy, import), `.Verify.ps1` (verify, lot reports), `.Jobs.ps1` (structured job folders, resume, delete, retention, keep-awake), `.Report.ps1` (job HTML report with SVG timeline and all-jobs overview). Each function has its comment-based help. |
 | **Engine** `src\Engine.*.cs` | C# compiled in memory at each start (no compiled copy is ever loaded from disk, `bin\` is never trusted). The module refuses an engine already loaded in the session if it was compiled from other sources. |
-| **Libraries** `lib\` | `Microsoft.Data.Sqlite` and SQLitePCLRaw with the native `e_sqlite3` for `win-x64` and `win-arm64`; for the console, WPF-UI and the WebView2 SDK. Pinned in `dependency-lock.json`. |
-| **Console** `TeamsTransfer.Gui*.ps1`, `ui\*.xaml` | WPF-UI Fluent window over the same module functions. Jobs run in background runspaces. |
-| **Archive template** `templates\Archive.template.*` | The viewer page (HTML and JavaScript, no library, no network). |
+| **Libraries** `lib\` | `Microsoft.Data.Sqlite` and SQLitePCLRaw with the native `e_sqlite3` for `win-x64` and `win-arm64`; for the console, the WebView2 SDK. Pinned in `dependency-lock.json`. |
+| **Console** `TeamsTransfer.Gui*.ps1`, `ui\*.xaml` | Native .NET 10 WPF Fluent window over the same module functions. Jobs run in background runspaces. |
+| **Templates** `templates\*` | The offline archive page (`Archive.template.html`, `Archive.template.js`), job report (`Report.template.html`) and all-jobs overview (`Overview.template.html`). |
 
 ### The engine, part by part
 
@@ -87,6 +87,7 @@ database | Store | catalog, partitions, content
 | `Engine.Import.cs`, `Engine.ImportContracts.cs` | The importer: migration sessions, messages, journal, completion. |
 | `Engine.Verify.cs` | Verification and the lot report. |
 | `Engine.Preview.cs` | The offline archive generator. |
+| `Engine.Events.cs` | Structured JSONL event log (`EventLog`, `EventTail`) and Windows idle-sleep lock (`AwakeKeeper`). |
 | `Engine.Contracts.cs` | Shared contracts: `EndpointClass`, `GraphException`, options. |
 
 ### Stages and where they write
@@ -112,16 +113,16 @@ database | Store | catalog, partitions, content
 
 ### Requirements
 
-- Windows x64 (the native SQLite and WebView2 loaders for `win-arm64` are in `lib\`, but only x64 is tested), PowerShell 7.4 or later. `#Requires -Version 7.4`; Windows PowerShell 5.1 is refused.
+- Windows x64 (the native SQLite and WebView2 loaders for `win-arm64` are in `lib\`, but only x64 is tested), PowerShell 7.6 or later. `#Requires -Version 7.6`; Windows PowerShell 5.1 is refused.
 - For the console: the Microsoft Edge WebView2 **runtime** (not redistributed). Without it the Explorer shows a message and everything else works.
 - A **local disk** for the store, outside the package folder.
 - Per side an app registration with a certificate (chapter 5; the plain steps are in the user guide, chapter 2).
 
-`Start-TeamsTransferConsole.cmd` uses `powershell\pwsh.exe` next to it when that folder exists and `pwsh.exe` from the PATH otherwise; it checks the package files, passes `-DevelopmentMode` itself when there is no `PackageIntegrity.psd1`, and forwards extra arguments (for example `-Demo`).
+`Start-TeamsTransferConsole.cmd` uses `powershell\pwsh.exe` next to it when that folder exists and `pwsh.exe` from the PATH otherwise; it verifies PowerShell 7.6+ and the package SQLite libraries, and forwards extra arguments (for example `-Demo` or `-DevelopmentMode`).
 
 ### Package integrity
 
-`Invoke-TeamsTransfer.ps1` verifies the package **before any of its code runs**: `src\Test-PackageIntegrity.ps1` checks `PackageIntegrity.psd1`, the SHA256 of every file of the package. A missing, changed, unlisted, duplicated or reparse-point file fails closed. There are three states, always announced:
+`Invoke-TeamsTransfer.ps1` and `TeamsTransfer.psm1` verify the package **before any of its code runs**: `src\Test-PackageIntegrity.ps1` checks `PackageIntegrity.psd1` and the SHA256 of every protected file of the package. A missing, changed, unlisted, duplicated or symbolic-link/junction file fails closed. Benign Windows file-system reparse tags (OneDrive cloud files, CompactOS/WOF and NTFS Deduplication) are allowed; if a OneDrive file is cloud-only and offline, the verifier names it and advises marking the package folder *Always keep on this device*. There are three states, always announced:
 
 | Status | Meaning | Starts without `-DevelopmentMode`? |
 |---|---|---|
@@ -167,12 +168,15 @@ The configuration is **data**, parsed with `Import-PowerShellDataFile` and never
 | `Source.Cloud`, `Target.Cloud` | `Global` | `Global`, `USGov`, `USGovDoD` or `China`: the Graph and login hosts. Credentials are never sent to a host other than the Graph endpoint. |
 | `Source.TenantId`, `Target.TenantId` | empty | Tenant id (GUID) or `contoso.onmicrosoft.com`. |
 | `Source.ClientId`, `Target.ClientId` | empty | Application (client) id of the read app / the write app. |
-| `Source.CertificateThumbprint`, `Target.CertificateThumbprint` | empty | Thumbprint of a certificate with its private key in `Cert:\CurrentUser\My` or `Cert:\LocalMachine\My`. The key must be RSA. |
+| `Source.CertificateThumbprint`, `Target.CertificateThumbprint` | empty | 40-hex thumbprint of a certificate with its private key in `Cert:\CurrentUser\My` or `Cert:\LocalMachine\My`. The key must be RSA and within its validity period. |
+| `Source.CertificatePath`, `Target.CertificatePath` | empty | Optional path to a `.pfx` file (loaded with ephemeral keys) when the certificate is not stored in `Cert:\`. |
 | `Target.ServiceAccountUserId` | empty | UPN or object id of the service account in the **target** tenant: owner of the teams the import creates, fallback author. Second in the resolution order (after `-ServiceAccount`) used by `Plan`, `Ghosts`, `CopyFiles`, `Import` and `Verify`. |
 | `Graph.MaxAttempts` | `8` | Attempts per request (429, 5xx and network errors included). |
 | `Graph.BaseBackoffSeconds` | `2` | Lower bound of the jittered backoff. |
 | `Graph.MaxBackoffSeconds` | `120` | Upper bound of the backoff. |
-| `Graph.RequestTimeoutSeconds` | `300` | Timeout of one request. |
+| `Graph.MaxRetryAfterSeconds` | `600` | Upper bound applied to a server `Retry-After` delay so a bad header cannot stall a run. |
+| `Graph.RequestTimeoutSeconds` | `300` | Timeout of one request (upload timeouts also scale with payload size). |
+| `Graph.ReadInactivitySeconds` | `120` | Maximum silent gap while streaming a download before aborting and retrying. |
 | `Graph.ExportModel` | `B` | `model` parameter of the export APIs (`getAllMessages`). Required: without it the API falls back to an evaluation mode with a limited quota. |
 | `Graph.InitialRatePerSecond` | `20` | Starting rate of the adaptive limiter, per endpoint class. |
 | `Graph.MaxConcurrency` | `32` | Simultaneous requests for the whole process. |
@@ -184,8 +188,11 @@ The configuration is **data**, parsed with `Import-PowerShellDataFile` and never
 | `Ghosts.ConfirmThreshold` | `5000` | Above this many ghosts to create, the stage is blocked unless `-ConfirmGhostCount`. |
 | `Store.Path` | empty = `<Output.Root>\store` | Root of the local store, by default `<parent of the package>\out\store`. Refused inside the package folder and on a network share. |
 | `Store.Partitions` | `256` | Message partitions, **fixed when the store is created**. |
-| `Output.Root` | `.\out` | Parent of `logs\`, `reports\` and the default `store\`. A relative path is resolved against the **parent folder of the package** (`<parent>\out` next to `package\`), never the current folder and never inside the package. The banner shows it on its `OutFolder` line. |
+| `Output.Root` | `.\out` | Parent of `logs\`, `reports\`, `jobs\` and the default `store\`. A relative path is resolved against the **parent folder of the package** (`<parent>\out` next to `package\`), never the current folder and never inside the package. The banner shows it on its `OutFolder` line. |
 | `Logging.RetentionDays` | `14` | `TeamsTransfer_*.log` files older than this are deleted when a run starts. |
+| `Jobs.RetentionDays` | `90` | Finished job folders under `<Output.Root>\jobs\` older than this are deleted at the start of a run; running or unfinished jobs are kept. |
+
+Unknown configuration sections or keys are refused when the configuration file is loaded.
 
 **Environment variables:** `TEAMSTRANSFER_LOG_FOLDER` (default log folder), `TEAMSTRANSFER_LOCAL_CONFIG` (the local layer), `TMT_ICONS` (`Emoji`, `Symbols` or `Ascii`), `NO_COLOR` (no colour). The console stores its own settings (theme, store, recent stores) in `%LOCALAPPDATA%\TeamsTransfer\console-settings.json`.
 
@@ -339,6 +346,11 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 | `-LogFolder` | Folder of the log `TeamsTransfer_yyyyMMdd.log`. Default `TEAMSTRANSFER_LOG_FOLDER`, otherwise `<Output.Root>\logs`. |
 | `-IntervalSeconds` | Seconds between two progress lines of a long mode (1 to 3600, default 5). |
 | `-StopFile` | When this file exists the job stops like Ctrl+C: the requests in flight finish, the state is saved, exit code 2. |
+| `-KeepAwake` | Prevents Windows from entering idle sleep while a long run is active (released automatically when the run ends). |
+| `-ResumeJob` | Resumes a stopped or incomplete job from `<Output.Root>\jobs\` by job id, prefix or `latest`. |
+| `-RemoveJob` | Removes a finished or stopped job folder (never a running one) by job id, prefix or `all-finished`, and refreshes `overview.html`. |
+| `-EventsFile` | Path of the structured JSONL event file (`events.jsonl`) written during the run. Default: inside the run's job folder under `<Output.Root>\jobs\`. |
+| `-JobId` | Explicit identifier for the job folder (used by the console and `-ResumeJob`). |
 | `-PassThru` | Also returns the result as an object (`Mode`, `Status`, `ExitCode`, `Counts`, `Duration`, `LogFile`, `Report`, `Next`). Without it nothing is written to the pipeline. |
 | `-DevelopmentMode` | Allows a source checkout or an unsigned development package (chapter 3). |
 | `-WhatIf`, `-Confirm` | Standard. `-Confirm:$false` skips the confirmation like `-Force`. |
@@ -355,7 +367,7 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 | `-LotFile` | `Plan`, `Export` | A CSV that defines the members of a lot: `Type` (`User`, `Team`, `Chat` or `Channel`), `Identity` (user id or UPN; team id or exact name; chat id or `chat:<id>`; channel `teamId/channelId` or `channel:<key>`) and optional `Priority` (a whole number, lower runs first, default 100). `Plan`: with or without `-Lot`, combinable with `-Users`/`-Teams`. `Export`: needs `-Lot <name>`; creates the lot, then exports it. |
 | `-FromStore` | `Merge` | The root folder of the other store to fold into this one (opened read-only). It must hold a store (`catalog.db`), not be this store or overlap it, and have the same number of partitions (a missing destination is created with that number). |
 | `-Window` | `Export`, `Archive`, `Plan` | `Nm` with N from 1 to 600 (the last N months, for example `24m` or `60m`) or `<from>..<to>` (ISO dates). Default for `Export`: the whole history. A lot that is **created** by `Plan` accepts `Nm` only (waves of 24 months, then 12 months each; default `24m`); `Export -LotFile` follows `Nm` for the waves of the new lot. Alternative to `-From`/`-To`. |
-| `-From`, `-To` | `Export`, `Archive` | Start and end of the period (a date or date and time). |
+| `-From`, `-To` | `Export`, `Archive` | Start and end of the period (a date or date and time). A date-only end bound (`YYYY-MM-DD`, including in `-Window <from>..<to>`) is inclusive up to `23:59:59.9999999Z`. |
 | `-AllStoreUsers` | `Export` | Without `-Users`, every non-deleted user of the store. |
 | `-SkipChats` | `Inventory`, `Export` | Do not read the chats. |
 
@@ -434,7 +446,10 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 | `-AllowExtra` | `Verify` | Messages already on the target are not a mismatch (the default for `-Scenario SameTenantRestore`). |
 | `-NoLotUpdate` | `Verify` | Do not change the state of the items and of the lot. |
 | `-CancelLot` | `Status` | With `-Lot`: abandon a lot that has not started importing. |
-| `-Reason` | `Status` | The reason written in the history of the lot (with `-CancelLot`). |
+| `-PauseLot` | `Status` | With `-Lot`: move an active lot to `Paused`, recording its previous state so it can be resumed. |
+| `-ResumeLot` | `Status` | With `-Lot`: restore a `Paused` lot to its previous state. |
+| `-CloseLot` | `Status` | With `-Lot`: move a `Verified` lot to its final `Closed` state (asks for confirmation unless `-Force`). |
+| `-Reason` | `Status` | The reason written in the history of the lot (with `-CancelLot`, `-PauseLot`, `-ResumeLot` or `-CloseLot`). |
 
 ### Examples
 
@@ -488,7 +503,8 @@ The entry script appends a `Hint` to the error text when it recognises the cause
 ### Log and reports
 
 - **Log:** `TeamsTransfer_yyyyMMdd.log`, one line per message, no colour, no icon, no secret; the runs of a day append to it; files older than `Logging.RetentionDays` are deleted at the start of a run.
-- **Run report:** `<Output.Root>\reports\yyyy-MM-dd_HHmmss_<Mode>\` (a `-1`, `-2` suffix on a collision) with `TeamsTransfer_<Mode>.html`, `.csv` (counters) and `.json` (detail).
+- **Job folder and overview:** `<Output.Root>\jobs\<yyyyMMdd-HHmm>-<mode>-<hex4>\` holds `events.jsonl` (structured run events), `status.json`, `request.json` and `report.html` (with an inline SVG step timeline). `<Output.Root>\jobs\overview.html` summarises all runs across both the command line and the console. Finished job folders older than `Jobs.RetentionDays` (default 90) are cleaned automatically.
+- **Run report:** `<Output.Root>\reports\yyyy-MM-dd_HHmmss_<Mode>\` (a `-1`, `-2` suffix on a collision) with `TeamsTransfer_<Mode>.html`, `.csv` (counters) and `.json` (detail). All CSV exports neutralise spreadsheet formula prefixes (`=`, `+`, `@`, tab, CR, non-numeric `-`).
 - **Mode files** in that folder: `Plan`: `plan.html`, `plan.json`, `conversations.csv`, `identities.csv`, `ghosts.csv`, `issues.csv` (the plan folder is also kept in the store as `plans\<lot>`); `Ghosts`: `ghosts.csv`; `CopyFiles`: `filecopy-errors.csv` for failures; `Import`: `summary.html`, `conversations.csv`, `rejected.csv`; `Verify`: `verify.html`, `verify.csv`, `verify-summary.txt`; `Report`: `TeamsTransfer_Lot_<name>.html` per lot.
 
 ### Console output (house style)
@@ -693,9 +709,9 @@ Priority: `Missing` > `NotCompleted` > `Mismatch` > `OK`. When **every** item is
 <!-- icon: gear -->
 ## 17. The console
 
-`Start-TeamsTransferConsole.cmd` or `pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui` (WPF needs an STA thread; the script restarts itself if needed). It needs `lib\gui` (WPF-UI and the WebView2 SDK) and the WebView2 runtime for the Explorer; without the runtime everything else works and **Open in browser** replaces the embedded viewer. Windows only.
+`Start-TeamsTransferConsole.cmd` or `pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui` (WPF needs an STA thread; the script restarts itself if needed). It uses native .NET 10 WPF Fluent theming (PowerShell 7.6+) with no third-party WPF UI library, and `lib\gui` (the WebView2 SDK) plus the WebView2 runtime for the Explorer; without the runtime everything else works and **Open in browser** replaces the embedded viewer. Windows only.
 
-**The guided flow**, always the same five steps: **1 Setup** (store, configuration, a traffic light per tenant with the permission check), **2 Task** (five cards: Estimate, Export conversations, Browse the archive, Import a lot, Verify a lot; *On what?*; a *What will happen* sentence that says whether anything is written), **3 Verify** (the checks, the exact command lines; for an import, the plan, the preview and the **Apply** tick), **4 Run** (steps known before the start, live progress, result chips, journey, report links, a technical-message fold and the activity log), **5 Next steps** (result, advice with the next task, **the same from the command line**, reports).
+**The guided flow**, always the same five steps: **1 Setup** (this computer checks, store, configuration, a traffic light per tenant with the permission check), **2 Task** (five cards: Estimate, Export conversations, Browse the archive, Import a lot, Verify a lot; *On what?*; date-range `DatePicker` period selector; *Continue a job* and *Manage lots* cards; a *What will happen* sentence that says whether anything is written), **3 Verify** (the checks with refresh, *Keep PC awake*, the exact copyable command lines; for an import, the plan, the preview and the **Apply** tick), **4 Run** (steps known before the start, live progress, ETA, Pause/Continue/Force stop controls, taskbar progress, result chips, journey, report links, a technical-message fold and the activity log), **5 Next steps** (result, advice with the next task, **the same from the command line**, reports). The header also links to **All jobs** (`overview.html`), **User guide** and **Latest release**. Confirmation dialogs render as themed in-window modals instead of system message boxes.
 
 - Every task calls the **same module functions** as the command line, in a **background runspace** with a stop file; it adds nothing to what is read or written. Differences from the command line: no confirmation question in the job (the console asks before it starts an Apply job and shows what it will write and where) and the progress lines go to the house log, shown in the log pane.
 - **Export** runs `Inventory`, `Export` and `Files`; **Import a lot** runs `Plan`, `Ghosts`, `CopyFiles`, `Import` and `CopyFiles` again for the files of conversations that did not exist before; **Verify** runs `Verify` then `Report`.
@@ -754,14 +770,14 @@ These come from the service, from the Microsoft documentation and from the desig
 13. **Only one application can open, import and complete a migration.** Do not change the target application during a lot.
 14. **Archive tab:** one user or one team per run (`-Conversation` takes several keys).
 15. **Language:** the product is English only (`-Language en`).
-16. **Platform:** Windows x64 and PowerShell 7.4+ (7.5 reviewed for the console libraries). The store is never on a network share.
+16. **Platform:** Windows x64 and PowerShell 7.6+ (`.NET 10`). The store is never on a network share.
 
 **Still to measure:** the real gain of a second application with two simultaneous runs; the file of a departed user; a bulk export of normally posted messages in volume (an application cannot post native messages in a test tenant).
 
 <!-- icon: tag -->
 ## 20. Change log
 
-See [CHANGELOG.md](../CHANGELOG.md): version 1.0.0 is the first public release, 1.0.1 brings the documentation to the house layout, and the change log describes 1.0.2 as: New release published. Various syntax fixes, no new features.
+See [CHANGELOG.md](../CHANGELOG.md): version 1.0.0 is the first public release, 1.0.1 brings the documentation to the house layout, 1.0.2 collects syntax fixes, and 1.1.0 moves to PowerShell 7.6+ with native .NET 10 WPF Fluent theming, structured job folders and overview reporting, OneDrive-safe package integrity, engine resilience and date-range selection.
 
 <!-- icon: book -->
 ## Annex A — Certificates and app registrations for engineers
@@ -785,7 +801,7 @@ A CSV is read with its header row; an unknown layout stops the run with *CSV ...
 
 ## Annex C — Third-party components
 
-SQLite (`Microsoft.Data.Sqlite` 10.0.12 with SQLitePCLRaw 2.1.12), WPF-UI 4.1.0 and the Microsoft Edge WebView2 SDK 1.0.4258.31 are bundled with their notices; the exact versions, hashes and files are in `dependency-lock.json`, the attribution is in `THIRD-PARTY-NOTICES.md`. The WebView2 **runtime**, Windows, PowerShell and .NET are platform components and are not redistributed.
+SQLite (`Microsoft.Data.Sqlite` 10.0.12 with SQLitePCLRaw 2.1.12) and the Microsoft Edge WebView2 SDK 1.0.4258.31 are bundled with their notices; the exact versions, hashes and files are in `dependency-lock.json`, the attribution is in `THIRD-PARTY-NOTICES.md`. The console uses native .NET 10 WPF Fluent theming with no third-party WPF UI library. The WebView2 **runtime**, Windows, PowerShell and .NET are platform components and are not redistributed.
 
 ## Annex D — Release procedure
 

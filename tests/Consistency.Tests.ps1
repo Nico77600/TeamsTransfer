@@ -16,7 +16,7 @@ BeforeAll {
 
     function New-Root { Join-Path $script:Temp ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
     function Invoke-Entry {
-        param([string[]]$Arguments, [string]$Cwd)
+        param([string[]]$Arguments, [string]$Cwd, [switch]$DefaultOutputRoot)
         if (-not $Cwd) { $Cwd = New-Item -ItemType Directory -Path (New-Root) -Force | Select-Object -ExpandProperty FullName }
         $psi = [Diagnostics.ProcessStartInfo]::new($script:Pwsh)
         $psi.WorkingDirectory = $Cwd; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true
@@ -24,7 +24,7 @@ BeforeAll {
         foreach ($a in '-NoProfile', '-NonInteractive', '-File', $script:Entry) { $psi.ArgumentList.Add($a) }
         foreach ($a in $Arguments + '-DevelopmentMode' + '-LogFolder' + (Join-Path $script:Temp 'logs')) { $psi.ArgumentList.Add([string]$a) }
         foreach ($k in 'TMT_ICONS', 'NO_COLOR', 'WT_SESSION', 'TERM_PROGRAM', 'TEAMSTRANSFER_LOG_FOLDER') { [void]$psi.Environment.Remove($k) }
-        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = (Join-Path $script:Temp 'no-local-config.psd1')
+        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = if ($DefaultOutputRoot -or $Arguments -contains '-ConfigPath') { Join-Path $script:Temp 'no-local-config.psd1' } else { Get-IsolatedLocalConfig -Directory (Join-Path $script:Temp 'isolated') }
         $p = [Diagnostics.Process]::Start($psi)
         $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit(240000)) { try { $p.Kill($true) } catch { }; throw "The entry script did not finish: $($Arguments -join ' ')" }
@@ -411,14 +411,14 @@ Describe '6. The default output folder is next to the package, never inside it' 
     It 'a relative Output.Root is resolved against the parent folder of the package, whatever the current folder' {
         $parent = Split-Path -Parent $script:PackageRoot
         $expected = Join-Path $parent 'out'
-        $r = Invoke-Entry @('-Mode', 'Status') -Cwd $script:PackageRoot
+        $r = Invoke-Entry @('-Mode', 'Status') -Cwd $script:PackageRoot -DefaultOutputRoot
         $r.ExitCode | Should -Be 0
         $r.Out | Should -Match ([regex]::Escape($expected))
         $r.Out | Should -Match ([regex]::Escape((Join-Path $expected 'store')))
         $r.Out | Should -Not -Match ([regex]::Escape((Join-Path $script:PackageRoot 'out')))
         $r.Out | Should -Match 'next to the package folder'
         # from another folder: the same place
-        $r2 = Invoke-Entry @('-Mode', 'Status') -Cwd $script:Temp
+        $r2 = Invoke-Entry @('-Mode', 'Status') -Cwd $script:Temp -DefaultOutputRoot
         $r2.Out | Should -Match ([regex]::Escape((Join-Path $expected 'store')))
         $r2.Out | Should -Not -Match ([regex]::Escape((Join-Path $script:Temp 'out')))
     }
@@ -522,12 +522,12 @@ Describe '8. tools\Build-Package.ps1' {
         $b.ExitCode | Should -Be 0 -Because $b.Out
         $b.Out | Should -Match 'SkipTests'
         $b.Out | Should -Match 'UNSIGNED development ZIP'
-        $zipPath = Join-Path $t 'out\release\TeamsTransfer-1.0.2-win-x64.zip'
+        $zipPath = Join-Path $t 'out\release\TeamsTransfer-1.1.0-win-x64.zip'
         Test-Path -LiteralPath $zipPath | Should -BeTrue
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $z = [IO.Compression.ZipFile]::OpenRead($zipPath)
         try { $names = @($z.Entries | ForEach-Object FullName) } finally { $z.Dispose() }
-        $top = 'TeamsTransfer-1.0.2/'
+        $top = 'TeamsTransfer-1.1.0/'
         $names | Where-Object { -not $_.StartsWith($top) } | Should -BeNullOrEmpty
         $rel = @($names | ForEach-Object { $_.Substring($top.Length) })
         # exactly the package content: the manifest files + the manifest + the editable configuration
@@ -544,7 +544,7 @@ Describe '8. tools\Build-Package.ps1' {
         $rel | Where-Object { $_ -match '^docs/' } | Should -Not -BeNullOrEmpty
         # SHA256SUMS.txt
         $sums = Get-Content -LiteralPath (Join-Path $t 'out\release\SHA256SUMS.txt') -Raw
-        $sums | Should -Be ("{0}  TeamsTransfer-1.0.2-win-x64.zip`n" -f (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant())
+        $sums | Should -Be ("{0}  TeamsTransfer-1.1.0-win-x64.zip`n" -f (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant())
         # the manifest it wrote verifies (development mode) and the second run needs -Force
         (& (Join-Path $t 'package\src\Test-PackageIntegrity.ps1') -Root (Join-Path $t 'package') -DevelopmentMode).Status | Should -Be 'UnsignedDevelopmentPackage'
         (Invoke-Build $t @('-SkipTests', '-Stage', 'Package')).ExitCode | Should -Not -Be 0

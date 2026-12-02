@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Generates the Demo-preset archive and captures the documentation screenshots of the preview (headless Edge/Chrome, 1440x900, light and dark).
@@ -14,7 +14,7 @@
     pwsh -File tools\New-PreviewScreens.ps1
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
 #>
 [CmdletBinding()]
 param(

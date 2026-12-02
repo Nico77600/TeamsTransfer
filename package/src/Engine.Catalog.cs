@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: catalog = work management (lots, slices, leases, import journal, ghosts, merge)
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  Why this file exists:
 //    The unit of work is the CONVERSATION, never the user: a group chat belongs to several people and is
@@ -1091,9 +1091,7 @@ WHERE (u.id IS NULL OR u.state=2) AND (a.identity_type IS NULL OR a.identity_typ
 
         static string Csv(string s)
         {
-            if (s == null) return "";
-            if (s.IndexOfAny(new[] { ',', '"', '\r', '\n' }) >= 0) return "\"" + s.Replace("\"", "\"\"") + "\"";
-            return s;
+            return MapCsv.Quote(s);
         }
 
         /// <summary>The ghost mapping as CSV for review. Returns the number of rows.</summary>

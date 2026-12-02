@@ -1,23 +1,26 @@
 ﻿@{
     RootModule            = 'TeamsTransfer.psm1'
-    ModuleVersion         = '1.0.2'
+    ModuleVersion         = '1.1.0'
     GUID                  = '7d3b1c52-4e0a-4f6e-9a1d-5c2e8b9f0a47'
     Author                = 'Nicolas Fabert'
     CompanyName           = 'Nicolas Fabert'
     Copyright             = '(c) Nicolas Fabert. MIT License.'
     Description           = 'TeamsTransfer: exports Microsoft Teams chats and channels (messages, reactions, files) from a tenant into a local store, previews them offline as a Teams-like HTML archive, and imports them into a tenant with the Microsoft Graph Teams migration API.'
-    PowerShellVersion     = '7.4'
+    PowerShellVersion     = '7.6'
     CompatiblePSEditions  = @('Core')
     FunctionsToExport     = @(
-        'Initialize-TmtEngine', 'Import-TmtConfiguration', 'Get-TmtSourceHash', 'Open-TmtStore', 'Get-TmtStoreStatus', 'New-TmtGraphClient'
+        'Initialize-TmtEngine', 'Import-TmtConfiguration', 'Get-TmtSourceHash', 'Open-TmtStore', 'Get-TmtStoreStatus', 'New-TmtGraphClient', 'Test-TmtGraphPermissions'
         'Invoke-TmtInventory', 'Invoke-TmtAssess', 'Invoke-TmtExport', 'Invoke-TmtLotExport', 'Invoke-TmtFiles', 'Export-TmtArchive'
         'Initialize-TmtConsole', 'Write-TmtBanner', 'Write-TmtStep', 'Write-TmtItem', 'Write-TmtInfo', 'Write-TmtOk', 'Write-TmtWarn', 'Write-TmtFail', 'Write-TmtDetail'
         'Write-TmtProgress', 'Write-TmtSummary', 'Write-TmtEndCard', 'Write-TmtLog', 'Start-TmtLog', 'Stop-TmtLog', 'Get-TmtLogPath', 'Reset-TmtRunIssues'
-        'Format-TmtNumber', 'Format-TmtBytes', 'Format-TmtDuration', 'Format-TmtRate', 'Format-TmtProgressLine', 'Get-TmtExitMeaning'
+        'Format-TmtNumber', 'Format-TmtBytes', 'Format-TmtDuration', 'Format-TmtRate', 'Format-TmtProgressLine', 'Format-TmtCsvCell', 'Get-TmtExitMeaning'
         'Invoke-TmtGhosts', 'Invoke-TmtFileCopy', 'Invoke-TmtVerify', 'Invoke-TmtLotReport'
         'Invoke-TmtImport', 'Write-TmtImportReport', 'Get-TmtImportExitCode'
         'New-TmtImportPlan'
         'Merge-TmtStore', 'Resolve-TmtWindow', 'ConvertTo-TmtWindowBoundaries', 'Get-TmtLotMembers', 'Initialize-TmtLot'
+        'Start-TmtKeepAwake', 'Stop-TmtKeepAwake', 'Open-TmtEventLog', 'Close-TmtEventLog', 'Write-TmtEvent', 'Write-TmtJobPlan', 'Write-TmtJobStep', 'Write-TmtJobResult'
+        'Write-TmtJobStatus', 'Get-TmtJobsRoot', 'Get-TmtJob', 'Get-TmtJobDescription', 'Get-TmtJobListing', 'Find-TmtJob', 'Get-TmtJobResumeText', 'Read-TmtJobRequest'
+        'New-TmtCliJob', 'Get-TmtJobRemovalPlan', 'Remove-TmtJob', 'Invoke-TmtJobRetention', 'Write-TmtJobHtmlReport', 'Write-TmtJobOverview'
     )
     CmdletsToExport       = @()
     VariablesToExport     = @()
@@ -33,8 +36,8 @@
 # SIG # Begin signature block
 # MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBe+PwhMwXzka4s
-# 9St5JY9LFQ5JOZ7BIolkjhy/QMqKwaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA3wBrXl/n2jDjw
+# S+gpoJT3e1X4WfAyvMOienJht9qIlqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -111,23 +114,23 @@
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDD3OOaTHRQ
-# DNo1ggZTj9OQ8jmJN1P1QAMSrefi4flQ8TANBgkqhkiG9w0BAQEFAASCAgCoCMBE
-# qXXWCjRt/JA5/vJe0EDyuL6ZYHtlZUEF44KD1t0ukeXwBlihSDR3R1BrBfD591sy
-# IHKOcLwuX50lA0QKrU95KMjhZBr6JAaOJYBXVzRwcjz/6B6zhb6CIU2RV4N5AqOS
-# Ngf1aWXtJvlNKMhx2sVE9dMtSv0GxlUWxE19p8ditgMv+agDLltyeBklN63GNkZG
-# NWIluPWhHmj7b4GkUOxkZuraJxLkFwpTG5lHjwuVBEKrAi0SEAoYn3q4ufLjvb2Y
-# bbP6pmymBNUei+ycN1nyYsaOJTZSTNKAcnBJQMMD2Px6kG5P4dQzoV3BdGj8/YrH
-# jGJnMqwgIV11nxn646S8cTSIKV5JASr1ist3YDn2HV2VCby3L1iTIoKRCfl3Ax/p
-# VjrhznSuGeyN/2hq1jFy0mgQowE2R++VDNFT3CRjgk3mo5KtuvBvRMAY7BYqTKMl
-# 7HsDE553bvrG3sS1RZnVM82dAU2Wtvt5YizUlzAbUqJrzuiZvjkeMxTeMY7H2ial
-# PMvUrerQUkkrGfLSgL/wveo6MJGS4919LLblUyLgFb0DzN+ScVW93vVoDq/w+QhL
-# EE/3KQuqeDwFfjbqJv32hISvPMVxD6WnP9Jb79W3lJ3FfTaOdzuOyhPCWQsQszHE
-# Hg+JkyR+qIQo7G/fi7I7KKYZZf2eAaHoxQ1ZrqGCFM4wghTKBgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAPMUeFlLlq
+# GbhNNRmIf97TCRFE2vrdjz/A3R8EF5iYHjANBgkqhkiG9w0BAQEFAASCAgCJPfoj
+# lZRT2LU68Z7PWx0oSBrZ6N9k7tVZR3Bsz2bSH/zySzRt5db8Nes2bm110IhiJkYp
+# X3HqFr9CAZ/RHroathVwu7+tMeb+N/pczuYVPhbg3HFH1kaR21nOQqx9h+jEjrbn
+# PEkvx7xqmQhNMm6Iohtc6EtSQO5sxXRYT8iGfRzbfsfhxnkR+3hRGFkycPW/aWSX
+# lrJ3fY2n7F39jhRl6fSsHf75Isrig8G9lShRO5i4098eQ0vGrf+7pHyHH234v8P6
+# prmcqHsK0QoCYFK/Ozu6gKF1MoQeYsIuVWs8guVxD5hLWmj3yHCmhBAtl4iy/TWU
+# gbvBqFDZg2+nYFrePZV6/0JMFGC1mzxIy619yyWJylaV0cmuomAzP97nAQ6iZYiF
+# vWMc17UOklihqp8bcWq6xSx/FfaGHuw7KDPoVOw2drPssUfPPlni1MOKnCqQoP7e
+# JsW1kVszotiRA/RIQ8OMLLY4O18zH4wYQ/nmX2vfXfuNA0UH1sg9m2xigVApo+tK
+# Jzi+EiVBn7u6cbWEEvXmcQeG1OoTMPHzWLwwLFyY+f3p08xgI3Jc9SexlzB/ROa5
+# xceq593Yo9wPpSBEeVpfj/ccU2HpbDYhbJkqmMsr2j+b/nIImUUq00aK+mYLJ3Xr
+# TPnLzTq/SCXokXsSm8KrAS7kkpIcX1tcj9as5aGCFM4wghTKBgorBgEEAYI3AwMB
 # MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIJ2UZawitdAGDvWtY6MjtTSMfIV9oIZrXyG2RSqUdNstAgguig2lWAP9
-# 9BgPMjAyNjExMTIxNzI1MjFaMAMCAQECEGnSiAMF8RR3DNhO0cGxvHmgghGnMIIE
+# BAIBBQAEIM/fp26GRjrcpc8w+BDHLMRE9kNy6GtdaZrGf1TdaEIUAghgnJMjr4wd
+# 2hgPMjAyNjEyMDIxMDI1NTZaMAMCAQECEB1UmNwjKQfljdHqhB8ZoUmgghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -226,13 +229,13 @@
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjUyMVowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIItX
-# +oWV92t8FDS4+EwnKs10Fq+DrfEpM90zwV0Hx1ZWMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjU1NlowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIBNb
+# VtX/kB7eKdnXMaHM2kQMVoBMfxdQsSrUCQJZuJMqMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiAh0SlhCD0fEY0GvwPKIQJEP9h7Fgtol8VDU6HqvNbNjgIhAIL2
-# L1X1SSER1+4/Q4XSOd22bcf+xqVrZdUa0iE8Wpz+
+# zj0EAwIERzBFAiBxHHk2Nwvz3X3qOtfrYedIWVypcdvYybjyu/ZrYd8uaAIhAPqs
+# 9AJ4GjpHeN6DXdZhvTkHGlQ5VR7rakJbMIPl8uZD
 # SIG # End signature block

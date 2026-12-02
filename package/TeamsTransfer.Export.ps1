@@ -22,6 +22,8 @@ function New-TmtGraphClient {
         Source (read the tenant to export) or Target (write the tenant to import into).
     .PARAMETER Transport
         Test/demo seam: an IGraphTransport (for example a FakeGraphTransport) used instead of the real HTTP transport (no token needed).
+    .PARAMETER CertificatePassword
+        Optional password for a PFX certificate file configured in CertificatePath.
     .OUTPUTS
         TeamsTransfer.GraphClient. A TeamsTransfer.GraphMetrics is attached (GraphMetrics.Of($client)) and counts requests / 429s.
     #>
@@ -30,14 +32,17 @@ function New-TmtGraphClient {
     param(
         [Parameter(Mandatory)][hashtable]$Configuration,
         [Parameter(Mandatory)][ValidateSet('Source', 'Target')][string]$Side,
-        [object]$Transport
+        [object]$Transport,
+        [SecureString]$CertificatePassword
     )
     $g = if ($Configuration.ContainsKey('Graph')) { $Configuration.Graph } else { @{} }
     $options = [TeamsTransfer.GraphClientOptions]::new()
     $options.MaxAttempts = [int](Get-TmtSetting $g 'MaxAttempts' $options.MaxAttempts)
     $options.BaseBackoff = [TimeSpan]::FromSeconds([double](Get-TmtSetting $g 'BaseBackoffSeconds' $options.BaseBackoff.TotalSeconds))
     $options.MaxBackoff = [TimeSpan]::FromSeconds([double](Get-TmtSetting $g 'MaxBackoffSeconds' $options.MaxBackoff.TotalSeconds))
+    $options.MaxRetryAfter = [TimeSpan]::FromSeconds([double](Get-TmtSetting $g 'MaxRetryAfterSeconds' $options.MaxRetryAfter.TotalSeconds))
     $options.RequestTimeout = [TimeSpan]::FromSeconds([double](Get-TmtSetting $g 'RequestTimeoutSeconds' $options.RequestTimeout.TotalSeconds))
+    $options.ReadInactivityTimeout = [TimeSpan]::FromSeconds([double](Get-TmtSetting $g 'ReadInactivitySeconds' $options.ReadInactivityTimeout.TotalSeconds))
     $options.ExportModel = [string](Get-TmtSetting $g 'ExportModel' $options.ExportModel)
     $options.MaxConcurrency = [int](Get-TmtSetting $g 'MaxConcurrency' $options.MaxConcurrency)
 
@@ -47,17 +52,67 @@ function New-TmtGraphClient {
 
     if ($null -eq $Transport) {
         $s = if ($Configuration.ContainsKey($Side)) { $Configuration[$Side] } else { @{} }
-        foreach ($k in 'TenantId', 'ClientId', 'CertificateThumbprint') {
+        foreach ($k in 'TenantId', 'ClientId') {
             if (-not (Get-TmtSetting $s $k $null)) { throw "Configuration.$Side.$k is empty: fill it in config\TeamsTransfer.config.local.psd1." }
         }
+        $thumb = [string](Get-TmtSetting $s 'CertificateThumbprint' '')
+        $pfx = [string](Get-TmtSetting $s 'CertificatePath' '')
+        if (-not $thumb -and -not $pfx) { throw "Configuration.$Side.CertificateThumbprint is empty: fill CertificateThumbprint or CertificatePath in config\TeamsTransfer.config.local.psd1." }
         $cloud = [TeamsTransfer.GraphCloud](Get-TmtSetting $s 'Cloud' 'Global')
-        $tokens = [TeamsTransfer.CertificateTokenProvider]::FromThumbprint([string]$s.TenantId, [string]$s.ClientId, [string]$s.CertificateThumbprint, $cloud, $null)
+        $tokens = if ($pfx) {
+            [TeamsTransfer.CertificateTokenProvider]::FromPfx([string]$s.TenantId, [string]$s.ClientId, $pfx, $CertificatePassword, $cloud, $null)
+        } else {
+            [TeamsTransfer.CertificateTokenProvider]::FromThumbprint([string]$s.TenantId, [string]$s.ClientId, $thumb, $cloud, $null)
+        }
         $Transport = [TeamsTransfer.HttpGraphTransport]::new($tokens, $cloud, 64, $null)
     }
     $metrics = [TeamsTransfer.GraphMetrics]::new()
     $client = [TeamsTransfer.GraphClient]::new($Transport, $options, $limiter, [Action[TeamsTransfer.GraphEvent]]$metrics.OnEvent)
     $metrics.Attach($client)
     return $client
+}
+
+function Test-TmtGraphPermissions {
+    <#
+    .SYNOPSIS
+        Checks that the application token for Side carries the required Microsoft Graph permissions of Mode (config\Permissions.psd1).
+    .DESCRIPTION
+        Requests one token (without retaining it), decodes its roles claim and compares it against config\Permissions.psd1 (honouring
+        ReadWrite -> Read -> ReadBasic hierarchy). Returns @{ Checked; Missing; OptionalMissing; Granted }.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$Configuration,
+        [Parameter(Mandatory)][ValidateSet('Source', 'Target')][string]$Side,
+        [Parameter(Mandatory)][string]$Mode,
+        [SecureString]$CertificatePassword
+    )
+    $permFile = Join-Path $script:ToolRoot 'config\Permissions.psd1'
+    if (-not (Test-Path -LiteralPath $permFile -PathType Leaf)) { return [pscustomobject]@{ Checked = $false; Missing = @(); OptionalMissing = @(); Granted = @() } }
+    $table = Import-PowerShellDataFile -LiteralPath $permFile
+    if (-not $table.ContainsKey($Mode) -or -not $table[$Mode].ContainsKey($Side)) { return [pscustomobject]@{ Checked = $false; Missing = @(); OptionalMissing = @(); Granted = @() } }
+    $spec = $table[$Mode][$Side]
+    $s = if ($Configuration.ContainsKey($Side)) { $Configuration[$Side] } else { @{} }
+    $thumb = [string](Get-TmtSetting $s 'CertificateThumbprint' '')
+    $pfx = [string](Get-TmtSetting $s 'CertificatePath' '')
+    $cloud = [TeamsTransfer.GraphCloud](Get-TmtSetting $s 'Cloud' 'Global')
+    $tokens = if ($pfx) {
+        [TeamsTransfer.CertificateTokenProvider]::FromPfx([string]$s.TenantId, [string]$s.ClientId, $pfx, $CertificatePassword, $cloud, $null)
+    } else {
+        [TeamsTransfer.CertificateTokenProvider]::FromThumbprint([string]$s.TenantId, [string]$s.ClientId, $thumb, $cloud, $null)
+    }
+    $jwt = $tokens.GetTokenAsync([Threading.CancellationToken]::None).GetAwaiter().GetResult()
+    $granted = @([TeamsTransfer.CertificateTokenProvider]::DecodeJwtRoles($jwt))
+    $hasRole = {
+        param([string]$Role)
+        if ($Role -in $granted) { return $true }
+        if ($Role -match '^(.+)\.Read\.All$' -and ("$($Matches[1]).ReadWrite.All" -in $granted)) { return $true }
+        if ($Role -match '^(.+)\.ReadBasic\.All$' -and (("$($Matches[1]).Read.All" -in $granted) -or ("$($Matches[1]).ReadWrite.All" -in $granted))) { return $true }
+        return $false
+    }
+    $missing = @($spec.Required | Where-Object { -not (& $hasRole $_) })
+    $optMissing = @($spec.Optional | Where-Object { -not (& $hasRole $_) })
+    return [pscustomobject]@{ Checked = $true; Missing = $missing; OptionalMissing = $optMissing; Granted = $granted }
 }
 
 function script:New-TmtProgressSink {
@@ -117,7 +172,7 @@ function script:Resolve-TmtClient {
 function script:New-TmtStopControl {
     param([string]$StopFile)
     $stop = [TeamsTransfer.StopControl]::new()
-    if ($StopFile) { $stop.StopFile = $StopFile }
+    if ($StopFile) { $stop.StopFile = $StopFile; $stop.StartWatching() }
     return $stop
 }
 
@@ -129,7 +184,7 @@ function Resolve-TmtWindow {
         The text of -Window. Anything else is an error that states the accepted forms.
     #>
     # 'Nm' (the last N months, 1 <= N <= 600) or '<from>..<to>' (ISO dates) -> @{ From; To } (nullable datetimeoffset values); nothing for an empty window.
-    # The message states exactly what is accepted.
+    # A date-only end bound (YYYY-MM-DD) includes the whole end day (23:59:59.9999999Z).
     param([string]$Window)
     if (-not $Window) { return $null }
     $expected = "expected Nm with N from 1 to 600 (the last N months, for example 24m) or <from>..<to> (ISO dates, for example 2024-01-01..2025-12-31)"
@@ -140,9 +195,11 @@ function Resolve-TmtWindow {
     }
     if ($Window -match '^(\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?)\.\.(\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?)$') {
         $inv = [Globalization.CultureInfo]::InvariantCulture
+        $rawFrom = $Matches[1]; $rawTo = $Matches[2]
         $from = [datetimeoffset]::MinValue; $to = [datetimeoffset]::MinValue
-        if (-not ([datetimeoffset]::TryParse($Matches[1], $inv, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$from) -and [datetimeoffset]::TryParse($Matches[2], $inv, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$to))) { throw "Window '$Window': $expected." }
+        if (-not ([datetimeoffset]::TryParse($rawFrom, $inv, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$from) -and [datetimeoffset]::TryParse($rawTo, $inv, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$to))) { throw "Window '$Window': $expected." }
         if ($from -gt $to) { throw "Window '$Window': the start date is after the end date." }
+        if ($rawTo -match '^\d{4}-\d{2}-\d{2}$') { $to = $to.AddDays(1).AddTicks(-1) }
         return @{ From = $from; To = $to }
     }
     throw "Window '$Window': $expected."
@@ -393,32 +450,55 @@ function Invoke-TmtExport {
 }
 
 function script:Read-TmtLotFile {
-    # -LotFile: CSV with the columns Type (User | Team | Chat | Channel), Identity and, optional, Priority (lower runs first, default 100).
+    # -LotFile: CSV (comma or semicolon delimited, UTF-8 BOM tolerated) with columns Type (User | Team | Chat | Channel), Identity and optional Priority (default 100).
+    # Validates every row and reports all problems together.
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "-LotFile: file not found: $Path" }
-    $rows = @(Import-Csv -LiteralPath $Path)
+    $raw = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false))
+    if ($raw.Length -gt 0 -and $raw[0] -eq [char]0xFEFF) { $raw = $raw.Substring(1) }
+    $firstLine = ($raw -split "`r?`n", 2)[0]
+    $delimiter = if ($firstLine -and ($firstLine -split ';').Count -gt ($firstLine -split ',').Count) { ';' } else { ',' }
+    $rows = @($raw | ConvertFrom-Csv -Delimiter $delimiter)
     if ($rows.Count -eq 0) { throw "-LotFile $Path has no row: expected the columns Type (User | Team | Chat | Channel), Identity and, optional, Priority." }
     foreach ($c in 'Type', 'Identity') {
         if (-not $rows[0].PSObject.Properties[$c]) { throw "-LotFile $Path : the column $c is missing (expected Type, Identity and, optional, Priority)." }
     }
+    $headers = @($rows[0].PSObject.Properties | ForEach-Object { $_.Name })
+    $unknown = @($headers | Where-Object { $_ -notin 'Type', 'Identity', 'Priority' })
+    if ($unknown.Count -gt 0) {
+        throw "-LotFile $Path : unknown column(s): $($unknown -join ', ') (expected Type, Identity and, optional, Priority)."
+    }
     $hasPriority = [bool]$rows[0].PSObject.Properties['Priority']
+    $problems = [Collections.Generic.List[string]]::new()
+    $out = [Collections.Generic.List[object]]::new()
     $line = 1
     foreach ($r in $rows) {
         $line++
+        $rowOk = $true
         $type = $null
         if (-not [Enum]::TryParse([TeamsTransfer.LotMemberType], ([string]$r.Type).Trim(), $true, [ref]$type) -or ([string]$r.Type).Trim() -match '^\d+$') {
-            throw "-LotFile $Path line ${line}: Type '$($r.Type)' is not User, Team, Chat or Channel."
+            $problems.Add("-LotFile $Path line ${line}: Type '$($r.Type)' is not User, Team, Chat or Channel.")
+            $rowOk = $false
         }
         $identity = ([string]$r.Identity).Trim()
-        if (-not $identity) { throw "-LotFile $Path line ${line}: Identity is empty." }
+        if (-not $identity) {
+            $problems.Add("-LotFile $Path line ${line}: Identity is empty.")
+            $rowOk = $false
+        }
         $priority = 100
         if ($hasPriority -and ([string]$r.Priority).Trim()) {
             if (-not [int]::TryParse(([string]$r.Priority).Trim(), [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$priority) -or $priority -lt 0) {
-                throw "-LotFile $Path line ${line}: Priority '$($r.Priority)' is not a whole number of 0 or more."
+                $problems.Add("-LotFile $Path line ${line}: Priority '$($r.Priority)' is not a whole number of 0 or more.")
+                $rowOk = $false
             }
         }
-        [pscustomobject]@{ Type = [string]$type; Identity = $identity; Priority = $priority }
+        if ($rowOk) { $out.Add([pscustomobject]@{ Type = [string]$type; Identity = $identity; Priority = $priority }) }
     }
+    if ($problems.Count -gt 0) {
+        if ($problems.Count -eq 1) { throw $problems[0] }
+        throw ("-LotFile $Path has $($problems.Count) problem(s):`n" + ($problems -join "`n"))
+    }
+    return $out.ToArray()
 }
 
 function script:Get-TmtLotMemberKey {
@@ -631,10 +711,10 @@ function Invoke-TmtFiles {
 }
 
 # SIG # Begin signature block
-# MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImKQYJKoZIhvcNAQcCoIImGjCCJhYCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBLeXN5f49lUzTv
-# Jf5eiB2zfmEqLn6iX3HGvnv0oUHzLaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDF44r2fdekMuMF
+# mSH/RV5R2AhgiSBkUQV0L+AVud5G/6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -706,28 +786,28 @@ function Invoke-TmtFiles {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIYETCCGA0CAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIYEDCCGAwCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBTgpOow/UI
-# Vlr/nMBTLS3d6vxMD/i/WJ2M6yzI/PgBbTANBgkqhkiG9w0BAQEFAASCAgBMqd4H
-# TLpFsSak9vvRkO+Judf2vFEBq9vCyM/39+5RnVloyaA/BiYSYGp6wqiiCakX4XXf
-# JKKzU3769MGhPq6I1zIGdA4m/qfn1U+FpQsL0e4vO6g4cL4bKswONtgxaoYSDj5J
-# WHWGAzkQF+jBC1O8uinspUl7GtqR5s0g/xNg+VKIcW/TJSYcBpYewgSiCMHqTjqL
-# I3Vz4OHaccSCBgOvDYTfbSbuWKpR5x68d1irCdxG5aeMuSfN59uwSCWiRrWebz/x
-# lBwsQSIN1KEren7+dNWapotuHhZ2cdAOYkf8/oERd/C0QCI1Ih7YgixpVMDS08g/
-# 8UB4pZprNuXMN3DG5DrgpoQwFS65w6doATKsFJlvch0BU58y0zsz7kqi3IgXEEml
-# +QSN4lalsdW4mPyWbjECP4OaqsQfSdxkm+VJLPBJy1IPEQ7a0kA/Pvgy1ah24Nyd
-# /S/8GMUz4if6BxgAp9w2K9SMvruj2tGtR6eUNAEXgQwNNjIcd2rG7VmdNA8xD7FY
-# 0zJ9oibGy9XF9Hs9SxVfzvx1Mm1YgE8Jx5oaFesKYrcsbg8IXGAFqi3er7REMFfg
-# oR2TK5ULbVAFM/kuqsDwik1l6fD+LBSWSXimLaYzJKNbqnlVGuomApO84Dg7ZPgK
-# v9uWMIZff5tsSvKRrAJLOFnNXxuPQJZDK/y8n6GCFM4wghTKBgorBgEEAYI3AwMB
-# MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDn501NPtZ6
+# k4Lj/4yjDhnIGX8Vz92y0Q7puC7A94UdvzANBgkqhkiG9w0BAQEFAASCAgBBhXeW
+# st2MwL6jC/bTRnsPJvTYomWEg/IhyV7dhZ8YQByEwCfdW7T+LYEUEVHkibUqE1U7
+# ackkQRvkOD8PT/9+Q6So7K09Jhqf5NjVAwB6pY9I5qpRTyqE8IOAnf8E3KmDNsBj
+# OB0thy4GPNEMuzetfs+odX4UDdDwqM5OA2Tilb1KJUS/jDFOTK92ZFCanD9O/EpN
+# I9AKVTJW0I9gY1CtrX7PHbt7aS311LgXCY7f5VGsYHxj5/zRG/QRQZlMI5uWiZZK
+# 3mDKmJZNfuHVqsDZFLO36CXqhlAt49PlN+pyqFr9s1v23b7rJ7C7NN8cfml/M34j
+# wZ6xhvB1H6cibLZXF2aTo2NiIy3J6KQ7TxBPFriRO99Gr3QgmA0xWxeUMWNr8fZJ
+# dIDDCpYFhD5C9PNX5PhjfSEjalLu42BlvNwC3xRFx/j7vVa7x32poqhUtn9uEPv0
+# mRnsvnW2WYwobWFvovudpjdxDkDurHJC7wFsxl88dQHAIdYpo3ZwgXWY8bQnkZbT
+# JAJY2E8LeX7LEp+dH88zc63HJ6ee23GQVC3M1XZqzEZ587N1dvrNcaSnX5lmUjIz
+# 3Es3Uq0dBSmv+0TLFyw9CiCLnz1HQFWyrgMB0ruYFouNFZ0McetmVfAXm5COfM8n
+# xjw5uvhUKs+m5UyjesAmI8812SNCTrREbtMi86GCFM0wghTJBgorBgEEAYI3AwMB
+# MYIUuTCCFLUGCSqGSIb3DQEHAqCCFKYwghSiAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIKuR9Z81T+U8zG+jDVjhjhykXFP78IWEYGeomreSpXYIAggt3Ne/IT/E
-# 7BgPMjAyNjExMTIxNzI0NDdaMAMCAQECEC3wZyMYyveyMnqxzMxNAYugghGnMIIE
+# BAIBBQAEIPbyYQNRqSpo02RyOSp5HfiTJOTHzcQqalKk7QEEyWWSAgh7wbFkPJuj
+# RhgPMjAyNjEyMDIxMDI1MzhaMAMCAQECEGv2GaJVgZ746SGH76nGr22gghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -822,17 +902,17 @@ function Invoke-TmtFiles {
 # rDMtXndUg3qhJL4pA3ZUlo7w5lM5ml+A7ijr/3Gk2v4QRoDeE2ShmTXdHgtqo8L/
 # fT119mYcETycE2NYGRXsBl3N0rzDsHRr8P3TrprqhRrX04iS0P7eQ+lDxgS3yhGn
 # 3OzWGhDt9Gf2x1qe0/qdhFAVOkXxzMZz4Uat6xsAfzX0+/m8GEKW5Ojw/HY+kLvV
-# wzSPOzGCAlYwggJSAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
+# wzSPOzGCAlUwggJRAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjQ0N1owKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIPeT
-# kTDXuTVg0gaJ3KA31hKzGBD4SH7Sb3/sDsGhpcpMMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjUzOFowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIMNL
+# cSk6M+TlIxKjaaKN7hufQh+PSYeUAalUQtLP02T+MIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEAmuoMtDlzdoW6yHu0K2O8E4eQb9q3GLztzXa5a541Gc4CIDO0
-# Iykef+/NJlu2pqU15WshQpVNdEsq8leuvyT0sMV6
+# zj0EAwIERjBEAiAFpQvIhngXEd9N5WYrvBTFboTvE1pS+kFVKQyiSEXOtgIgFloB
+# EhXixd60yr4+OXbqXp1wMQF77HlfNyy7sBtvfgQ=
 # SIG # End signature block

@@ -44,7 +44,7 @@ BeforeAll {
         foreach ($a in '-NoProfile', '-NonInteractive', '-File', $script:Entry) { $psi.ArgumentList.Add($a) }
         foreach ($a in $Arguments + '-DevelopmentMode' + '-LogFolder' + (Join-Path $cwd 'logs')) { $psi.ArgumentList.Add([string]$a) }
         foreach ($k in 'TMT_ICONS', 'NO_COLOR', 'WT_SESSION', 'TERM_PROGRAM', 'TEAMSTRANSFER_LOG_FOLDER') { [void]$psi.Environment.Remove($k) }
-        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = (Join-Path $script:Temp 'no-local-config.psd1')
+        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = if ($Arguments -contains '-ConfigPath') { Join-Path $script:Temp 'no-local-config.psd1' } else { Get-IsolatedLocalConfig -Directory (Join-Path $script:Temp 'isolated') }
         $p = [Diagnostics.Process]::Start($psi)
         $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit(240000)) { try { $p.Kill($true) } catch { }; throw "The entry script did not finish: $($Arguments -join ' ')" }

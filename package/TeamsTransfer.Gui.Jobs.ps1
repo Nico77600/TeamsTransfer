@@ -51,7 +51,7 @@ function Get-TtgModeNeeds {
 
 function ConvertTo-TtgCommandLine {
     # The command line that does the same as the job, on one copyable line (shown on every page).
-    param([Parameter(Mandatory)][string]$Mode, [hashtable]$Params = @{}, [string]$StoreRoot, [bool]$Apply)
+    param([Parameter(Mandatory)][string]$Mode, [hashtable]$Params = @{}, [string]$StoreRoot, [bool]$Apply, [bool]$KeepAwake = $false)
     $parts = [Collections.Generic.List[string]]::new()
     $parts.Add('.\Invoke-TeamsTransfer.ps1'); $parts.Add("-Mode $Mode")
     if ($StoreRoot -and $Mode -ne 'Assess') { $parts.Add("-StoreRoot $(if ($StoreRoot -match '\s') { "'$StoreRoot'" } else { $StoreRoot })") }
@@ -64,6 +64,7 @@ function ConvertTo-TtgCommandLine {
         $parts.Add("-$k $text")
     }
     if ($Apply) { $parts.Add('-Apply') }
+    if ($KeepAwake) { $parts.Add('-KeepAwake') }
     return ($parts -join ' ')
 }
 
@@ -84,33 +85,10 @@ function Save-TtgRunReport {
     $utf8 = [Text.UTF8Encoding]::new($false)
     $stem = Join-Path $Folder "TeamsTransfer_$Mode"
     $csv = [Collections.Generic.List[string]]::new(); $csv.Add('Name,Value')
-    foreach ($k in $Counts.Keys) { $csv.Add(('"{0}","{1}"' -f ([string]$k).Replace('"', '""'), ([string]$Counts[$k]).Replace('"', '""'))) }
+    foreach ($k in $Counts.Keys) { $csv.Add(('{0},{1}' -f (Format-TmtCsvCell $k), (Format-TmtCsvCell $Counts[$k]))) }
     [IO.File]::WriteAllText("$stem.csv", ($csv -join "`r`n") + "`r`n", $utf8)
     if ($null -ne $Detail) { try { [IO.File]::WriteAllText("$stem.json", ($Detail | ConvertTo-Json -Depth 6), $utf8) } catch { Write-TmtLog WARN "Detail file not written: $($_.Exception.Message)" } }
-    $enc = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }
-    $rows = ($Counts.Keys | ForEach-Object { '<tr><th scope="row">{0}</th><td>{1}</td></tr>' -f (& $enc $_), (& $enc $(if ($Counts[$_] -is [long] -or $Counts[$_] -is [int]) { Format-TmtNumber $Counts[$_] } else { $Counts[$_] })) }) -join "`n"
-    $noteHtml = if ($Notes) { '<h2>Notes</h2><pre>' + (& $enc ($Notes -join "`n")) + '</pre>' } else { '' }
-    $html = @"
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teams Transfer - $(& $enc $Mode) report</title>
-<style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#1b1b1f;--muted:#5f6368;--line:#d9dbe0}
-@media (prefers-color-scheme:dark){:root{--bg:#1b1b1f;--fg:#ececf1;--muted:#a0a3ab;--line:#3a3b42}}
-body{background:var(--bg);color:var(--fg);font:15px/1.5 "Segoe UI",system-ui,sans-serif;margin:0 auto;padding:24px 16px;max-width:760px}
-h1{font-size:22px;margin:0 0 4px}p{color:var(--muted);margin:0 0 20px}table{border-collapse:collapse;width:100%}
-th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}th{font-weight:600;width:55%}td{font-variant-numeric:tabular-nums}
-pre{white-space:pre-wrap;border:1px solid var(--line);padding:10px;border-radius:6px}
-</style></head><body>
-<h1>Teams Transfer - $(& $enc $Mode)</h1>
-<p>Console run &middot; $(& $enc (Get-Date).ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)) &middot; store $(& $enc $StoreRoot)</p>
-<table>
-$rows
-</table>
-$noteHtml
-</body></html>
-"@
-    [IO.File]::WriteAllText("$stem.html", $html, $utf8)
+    [void](Write-TmtJobHtmlReport -OutputPath "$stem.html" -Mode $Mode -Title "Teams Transfer - $Mode" -StoreRoot $StoreRoot -Counts $Counts -Notes $Notes)
 }
 
 function Invoke-TtgJobBody {
@@ -139,6 +117,7 @@ function Invoke-TtgJobBody {
     $previewTitle = ''; $previewLines = @(); $issues = @(); $exit = 0; $failure = $null; $reportPath = $null; $next = $null; $store = $null; $detail = $null; $notes = @()
     $logPath = $null; $lastLot = ''
     $en = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+    [Globalization.CultureInfo]::DefaultThreadCurrentCulture = $en; [Globalization.CultureInfo]::DefaultThreadCurrentUICulture = $en
     [Threading.Thread]::CurrentThread.CurrentCulture = $en; [Threading.Thread]::CurrentThread.CurrentUICulture = $en
     $ProgressPreference = 'SilentlyContinue'
     $ErrorActionPreference = 'Stop'
@@ -147,6 +126,20 @@ function Invoke-TtgJobBody {
         if ($J.Demo) { Initialize-TmtEngine -AdditionalSource @($J.Support) } else { Initialize-TmtEngine }
         $logPath = Start-TmtLog -Directory $J.LogFolder -RetentionDays 14
         Reset-TmtRunIssues
+        if ($J.KeepAwake) { [void](Start-TmtKeepAwake) }
+        $jobRecord = $null
+        if (-not $dryRun -and $J.OutRoot) {
+            try {
+                $cliLine = ConvertTo-TtgCommandLine -Mode $mode -Params $P -StoreRoot $J.StoreRoot -Apply $apply -KeepAwake ([bool]$J.KeepAwake)
+                $boundCopy = @{ Mode = $mode }
+                if ($J.StoreRoot -and $mode -ne 'Assess') { $boundCopy['StoreRoot'] = $J.StoreRoot }
+                foreach ($pk in $P.Keys) { $boundCopy[$pk] = $P[$pk] }
+                if ($apply) { $boundCopy['Apply'] = $true }
+                if ($J.KeepAwake) { $boundCopy['KeepAwake'] = $true }
+                $jobRecord = New-TmtCliJob -OutRoot $J.OutRoot -Mode $mode -CommandLine $cliLine -BoundParameters $boundCopy -Lot ([string]$P.Lot) -Store $J.StoreRoot
+                [void](Open-TmtEventLog -Path $jobRecord.EventsFile -JobId $jobRecord.Id -Mode $mode -Task $mode -Title "Console - $mode" -Lot ([string]$P.Lot) -Store $J.StoreRoot -LogPath $logPath)
+            } catch { Write-Verbose "Console job folder skipped: $($_.Exception.Message)" }
+        }
         Write-TmtLog STEP ("Console job: {0}{1}" -f $mode, $(if ($needs.Writes) { $(if ($dryRun) { ' (preview, nothing is written)' } else { ' (APPLY)' }) } else { '' }))
 
         $config = if ($J.Demo) {
@@ -186,8 +179,6 @@ function Invoke-TtgJobBody {
         $lot = [string]$P.Lot
         $excl = Split-TtgList ([string]($P.ExcludeExtensions -join ','))
         $maxMb = if ($P.MaxFileSizeMB) { [int]$P.MaxFileSizeMB } else { 0 }
-        $report = $null
-
         switch ($mode) {
             'Assess' {
                 & $assertNotStopped
@@ -478,7 +469,20 @@ function Invoke-TtgJobBody {
             if (Get-Command Write-TmtLog -ErrorAction SilentlyContinue) { Write-TmtLog FAIL $failure }
         }
     } finally {
+        if (Get-Command Stop-TmtKeepAwake -ErrorAction SilentlyContinue) { Stop-TmtKeepAwake }
         if ($null -ne $store) { try { $store.Dispose() } catch { Write-Verbose "Store close: $($_.Exception.Message)" } }
+        if ($jobRecord) {
+            try {
+                $jobReason = if ($exit -eq 2 -and $stopFile -and (Test-Path -LiteralPath $stopFile)) { 'stopped' } elseif ($exit -eq 2) { 'resumable' } elseif ($exit -eq 3) { 'attention' } else { '' }
+                Write-TmtJobResult -ExitCode $exit -Counts $counts -Next $(if ($next) { $next } else { '' }) -Reason $jobReason -Report $reportPath -ErrorMessage $failure
+                Close-TmtEventLog
+                [void](Write-TmtJobHtmlReport -OutputPath (Join-Path $jobRecord.Folder 'report.html') -Mode $mode -Title "Teams Transfer - $mode" -StoreRoot $J.StoreRoot -Lot $(if ($lastLot) { $lastLot } else { [string]$P.Lot }) -ExitCode $exit -Summary $(if ($failure) { $failure } else { Get-TmtExitMeaning $exit }) -DurationSeconds $clock.Elapsed.TotalSeconds -Counts $counts -EventsPath $jobRecord.EventsFile)
+                [void](Write-TmtJobOverview -OutRoot $J.OutRoot)
+            } catch {
+                if (Get-Command Close-TmtEventLog -ErrorAction SilentlyContinue) { Close-TmtEventLog }
+                Write-Verbose "Console job report skipped: $($_.Exception.Message)"
+            }
+        }
         try {
             if (Get-Command Write-TmtEndCard -ErrorAction SilentlyContinue) {
                 Write-TmtEndCard -Mode $mode -ExitCode $exit -Failure $failure -Counts $counts -Planned:$dryRun -Report $reportPath -Next $(if ($next) { "next page: $next" } else { '' }) -DurationSeconds $clock.Elapsed.TotalSeconds -StoreRoot $J.StoreRoot
@@ -495,8 +499,8 @@ function Invoke-TtgJobBody {
 # SIG # Begin signature block
 # MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA3GJwlKKDfmB+U
-# 92wiiYWkEap7k3GFHjzfegvrPt1hfaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDVjC1fi8HG2vW1
+# zYxQAiRZAmAzwcl2dIN0+Vi15po/cqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -573,23 +577,23 @@ function Invoke-TtgJobBody {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAOatmk+0Y6
-# OM4ptAAAm7swa1k574Hcd6iiNz0CKCvJsjANBgkqhkiG9w0BAQEFAASCAgBd+Yw1
-# gTKthOzH6XPCS2ciHHaBabJR7ErjdxyHgMaqF6V4FTskacjGtLsF11oqlj+E5piL
-# GWmXwM3phsCpb3EU35uoGHtbaS8Is+ZstQ7eySUov1zPkiiEAibC/STpOXqCT6NU
-# Mc8w4SSgeWdX7mGSRfeGDVbthMd2kXHeGVrIVQjAvCCfptYOk1WXlncwKtr4Diks
-# J+dzeNBZPfAv5RWRuoD8tQV2aKx3zvUBLnpylPjzxzd5sLS1dZjD2TMSk1E9QFad
-# 9Mpi/901tLn6Jg0ArKEakFUXpHCqN6d82fC6GakeMLbPIIgYxbc9DHl6DmVZsp+3
-# AYCRzA4XONPMHCdmBZC8zv3ajpxJvRDOxSQPtB5FtHD4BmWJDcYOKHDbaoVRwIuP
-# zBPTNwpykQT2QLcpnjrALiaczL4gOjLNivg+MnDAEVP2JPVrPImxIwrREI2yCKBw
-# bSBCFQ6kXlHYm1MoyMChQhEsZ5y6uL08L8ncDjAJPN5Vjh68pLRdGTMF/4OrM9e2
-# nIY5EjhxXhubrSkUsowoYyJFTVx0ru7jSs/LdlIf1jpOgKCcR5k2qlXgD2hg2EsF
-# YKKbUGVA7iW6ReR3sARRg4uAVX+P5aruQeNhlI/nd6WIClMC8Tut+Iqh5/ubU1v0
-# X9KbdPYyvITbYnNiPSeWUd+Q0qJ1lfd4+8DkuqGCFM4wghTKBgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAsZIRL6yZU
+# qP2XtmpuKcchGpYRH2K7Fqs+qBMb3fJtGDANBgkqhkiG9w0BAQEFAASCAgAJrPOl
+# VHuR8RwDdpsO78oP/6bUqQyLv9LRcyG+vFPqSk/WBcpNenl+E5JgIP2HbxFdRLc/
+# SdZh6FMK+ode0t3tta3TNzHFCVmWg+9UG8CV5Eqo3Q2ry0XTN9GpMHFSF+2ztkwj
+# beaUvapUGSM8Pwbv4KAcS5/xDlb29hflwiaNLcoJLRpn2gmE3RxA66Zat9I57VBM
+# shxB7KiIJMs+XsGy3lA6A54mlA1MWgreoOLOvR7VkXqkqseN9lTVEH1DicVvuG3k
+# ZQjevsRqCx4d8mg42cK/o/NTc5VAYFaHUHIdxac9I5DwjFyT0OpbB0JCvQ37J4Ig
+# kOLlank8sWFw3fpULT/ecG9xOICEB4YJAc8ulj0Fjoxxxljv8nlPgBOQp6cUJpAa
+# vdQqxwHmYEpR5+3ZKau0EyMAO25SjdXpiWa/Qds+fV7F1KeQ+/dBv908nZbmNo/x
+# 93FHOXAVrqyVS8QtPihBZV2FRDQ0x5Ko9yeJpXLHzAL+Upc4iEKWyteaofRsMXR+
+# 8wESuTUYH7HPXOvoLQs5BlHU6kA5erYiqtcVr9LtIqpUVVlZCF10k55gAJj1xMHX
+# Hi7mJ+ES1ev8mAsSdEj5pcIvuRKQTlz485JF9pso7jSZhXw2odP4BxLdIxN97Eqd
+# H/uDY4cEAR1KkU+Zs46sA6LuzQhkRsopFInDl6GCFM4wghTKBgorBgEEAYI3AwMB
 # MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIKCegKXKUCkmISa4/DIoathrkPc5U1F9V0QVhoj95+20AggDybwSk3Pv
-# BRgPMjAyNjExMTExNzU3MjZaMAMCAQECEAffR1nBrbvK5I7eo1eu6i6gghGnMIIE
+# BAIBBQAEIPJFptio5l9RZDBNItaOpPLb58FM6D4joLfsaN6sXFCzAghOXSb3WUZo
+# CRgPMjAyNjEyMDIxMDI1NDNaMAMCAQECEEUfoEhk24hxs1s2FBZWMLagghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -688,13 +692,13 @@ function Invoke-TtgJobBody {
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMTE3NTcyNlowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIOzh
-# 1MdL38gXo1/sN1fEmtsP9dsKnh6BStPtw8AU+wJ8MIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjU0M1owKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIBFS
+# rxVoJV3CQXCqsiVo3a/39vMKYwNE9rOrrNhae0Q9MIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiBIBjRar2pow3MF2C3OsGfj/J7I99T7pTNMERUUc2lClQIhAPzH
-# miGPiGEzj1n6PXw2/uAw7fyBzcd2RzT4BXboQwXG
+# zj0EAwIERzBFAiEAsge98uR4VUK7mn3uWUNLw71+cPeH/90Lgj9Wr5o2XFQCIBul
+# QG1/gwNaTK5cEGrsN3HTEcST9bpRlnSNC06borih
 # SIG # End signature block

@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: identity and target mapping
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  IdentityMapper   decides, for every source user that appears in the planned conversations (message authors AND members),
 //                   who that person is in the target: IdentityKind Mapped | Same | Ghost | ServiceAccount | Unresolved.
@@ -167,7 +167,7 @@ namespace TeamsTransfer
         {
             if (s == null) return "";
             // a cell that starts like a formula is neutralised (CSV injection when the file is opened in a spreadsheet)
-            if (s.Length > 0 && (s[0] == '=' || s[0] == '+' || s[0] == '@' || (s[0] == '-' && s.Length > 1 && !char.IsDigit(s[1])))) s = "'" + s;
+            if (s.Length > 0 && (s[0] == '=' || s[0] == '+' || s[0] == '@' || s[0] == '\t' || s[0] == '\r' || (s[0] == '-' && (s.Length == 1 || !char.IsDigit(s[1]))))) s = "'" + s;
             if (s.IndexOfAny(new[] { ',', '"', '\r', '\n' }) >= 0) return "\"" + s.Replace("\"", "\"\"") + "\"";
             return s;
         }

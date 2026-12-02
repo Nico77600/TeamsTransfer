@@ -610,7 +610,7 @@ namespace TeamsTransfer
         {
             if (s == null) return "";
             s = s.Replace("\r", " ").Replace("\n", " ");
-            return s.IndexOfAny(new[] { ',', '"' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+            return MapCsv.Quote(s);
         }
 
         static string N(long v) { return v.ToString(CultureInfo.InvariantCulture); }

@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 7.6
 
 <#
 .SYNOPSIS
@@ -62,7 +62,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
 
     This Script is a Personal project.
     It's provided "AS-IS". It's not an official Microsoft product so no support can be expected from Microsoft.

@@ -1,13 +1,13 @@
 @echo off
 setlocal
 set POWERSHELL_TELEMETRY_OPTOUT=1
-rem Teams Transfer console launcher: checks the package, then starts the bundled or installed PowerShell 7 in STA mode (WPF needs it).
-rem Extra arguments are passed on (for example -Demo for the offline demonstration with synthetic tenants).
+rem Teams Transfer console launcher: checks PowerShell 7.6+ and starts the console in STA mode (WPF needs it).
+rem Extra arguments are passed on (for example -Demo for the offline demonstration with synthetic tenants, or -DevelopmentMode on a source tree).
 set "PWSH=%~dp0powershell\pwsh.exe"
 if not exist "%PWSH%" set "PWSH=pwsh.exe"
-"%PWSH%" -NoLogo -NoProfile -Command "exit 0" >nul 2>&1
+"%PWSH%" -NoLogo -NoProfile -Command "if ($PSVersionTable.PSVersion -lt [version]'7.6') { exit 1 }" >nul 2>&1
 if errorlevel 1 (
-  echo PowerShell 7.4 or later was not found. Install it from https://aka.ms/powershell or extract the complete package, then start this file again.
+  echo Teams Transfer needs PowerShell 7.6 or later ^(pwsh.exe^). Install or update it with: winget install Microsoft.PowerShell
   pause
   exit /b 1
 )
@@ -16,15 +16,12 @@ if not exist "%~dp0Invoke-TeamsTransfer.ps1" (
   pause
   exit /b 1
 )
-if not exist "%~dp0lib\gui\Wpf.Ui.dll" (
-  echo The console libraries are missing: run tools\Get-TeamsTransferDependencies.ps1 or use the complete release package.
+if not exist "%~dp0lib\sqlite\Microsoft.Data.Sqlite.dll" (
+  echo The engine libraries are missing: run tools\Get-TeamsTransferDependencies.ps1 or use the complete release package.
   pause
   exit /b 1
 )
-rem A release package carries PackageIntegrity.psd1 and is verified by Invoke-TeamsTransfer.ps1 before anything runs. A source checkout needs -DevelopmentMode.
-set "DEVMODE="
-if not exist "%~dp0PackageIntegrity.psd1" set "DEVMODE=-DevelopmentMode"
-"%PWSH%" -NoLogo -NoProfile -STA -File "%~dp0Invoke-TeamsTransfer.ps1" -Gui %DEVMODE% %*
+"%PWSH%" -NoLogo -NoProfile -STA -File "%~dp0Invoke-TeamsTransfer.ps1" -Gui %*
 set "result=%errorlevel%"
 if not "%result%"=="0" pause
 exit /b %result%

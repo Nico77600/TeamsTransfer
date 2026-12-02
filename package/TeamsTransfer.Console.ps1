@@ -7,7 +7,7 @@
 
 #region 1. Console ---------------------------------------------------------------------------
 
-$script:ToolVersion = '1.0.2'
+$script:ToolVersion = '1.1.0'
 $script:ToolAuthor = 'Nicolas Fabert'
 $script:EnUs = [Globalization.CultureInfo]::GetCultureInfo('en-US')
 $script:LogPath = $null
@@ -265,6 +265,10 @@ function Write-TmtStep {
     Write-Host ''
     Write-TmtHost ('  ' + $label + (Get-TmtIcon $Icon) + $Text) $script:Theme.Accent
     Write-TmtLog STEP $(if ($Number -gt 0 -and $Total -gt 0) { "[$Number/$Total] $Text" } else { $Text })
+    if ($script:TmtEventLog) {
+        $stepId = if ($Number -gt 0) { "step-$Number" } else { 'step' }
+        Write-TmtJobStep -Id $stepId -State 'running' -Title $Text -Index $Number -Of $Total
+    }
 }
 
 function Write-TmtItem {
@@ -277,8 +281,13 @@ function Write-TmtItem {
     $color = switch ($Status) { 'WARN' { $script:Theme.Warn } 'FAIL' { $script:Theme.Fail } 'SKIP' { $script:Theme.Dim } default { '' } }
     Write-TmtHost ('      ' + (Get-TmtIcon $(if ($Icon) { $Icon } else { $key })) + $Text) $color
     Write-TmtLog $Status $Text
-    if ($Status -eq 'WARN') { $script:RunIssues.Warn.Add($Text) }
-    elseif ($Status -eq 'FAIL') { $script:RunIssues.Fail.Add($Text) }
+    if ($Status -eq 'WARN') {
+        $script:RunIssues.Warn.Add($Text)
+        if ($script:TmtEventLog) { $script:TmtEventLog.Warn('warn', '', '', $Text) }
+    } elseif ($Status -eq 'FAIL') {
+        $script:RunIssues.Fail.Add($Text)
+        if ($script:TmtEventLog) { $script:TmtEventLog.Error('error', $Text, $null) }
+    }
 }
 
 function Write-TmtInfo {
@@ -483,13 +492,27 @@ function Write-TmtEndCard {
     if ($Next) { $values.Next = @('Plan', $Next) }
     Write-TmtSummary -Title $title -Values $values -Status $status
 }
+
+function Format-TmtCsvCell {
+    <#
+    .SYNOPSIS
+        Formats one CSV cell: neutralises leading spreadsheet formula characters (=, +, @, tab, CR, non-numeric -) and quotes when needed.
+    #>
+    param([AllowNull()]$Value)
+    if ($null -eq $Value) { return '""' }
+    $s = [string]$Value
+    if ($s.Length -gt 0 -and ($s[0] -eq '=' -or $s[0] -eq '+' -or $s[0] -eq '@' -or $s[0] -eq "`t" -or $s[0] -eq "`r" -or ($s[0] -eq '-' -and ($s.Length -eq 1 -or -not [char]::IsDigit($s[1]))))) {
+        $s = "'" + $s
+    }
+    return '"' + $s.Replace('"', '""') + '"'
+}
 #endregion
 
 # SIG # Begin signature block
-# MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# MIImKQYJKoZIhvcNAQcCoIImGjCCJhYCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCANiPBARNZjRuxD
-# BFgVSQcp89YGEBPoKK0dwe864XXkAaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCATb9T6M2GvaazX
+# XufNE9IDERMSR1gLFcvd3k26A6n8JaCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -561,28 +584,28 @@ function Write-TmtEndCard {
 # ULeH38N0Vr83psiJVuBSxQyt5nRVrpYz7FACq5gtXELkyViq/rGOlJKaRrgQ6WWq
 # eoIXqKhVFAdP/jAEm2M8ezoVYsUgPyKY2OcuecV9coulAcxUIUydx6qYiOfsGj5u
 # Dy7l4aYjvB771wkUMzUQwxzcDYXJtMMTaWRe6n9EemR67jc73u5CJyFg3PfA5WR1
-# wZislcdCZuS6MYIYETCCGA0CAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
+# wZislcdCZuS6MYIYEDCCGAwCAQEwgYwweDELMAkGA1UEBhMCVVMxDjAMBgNVBAgM
 # BVRleGFzMRAwDgYDVQQHDAdIb3VzdG9uMREwDwYDVQQKDAhTU0wgQ29ycDE0MDIG
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDMKE06lUYW
-# PM7vUj7XwCIIBAeJyLrZ5nlvVf+bFhMhjjANBgkqhkiG9w0BAQEFAASCAgBxSZdL
-# 9qrWrF2+xt2F5pfU1Yfk9GB6TUqtWHX0SrB6Q+G8k081JG0VcQxQXbYbxGJ2/I17
-# +qjq46F9WcFOnOSOir7sXG7yOi0i7r/JYejP1330lPGHfItwnaA0zhZYnszvR5v/
-# LCjJVnLzoq4OKS3lU8ISDio7rzJteqzjF+zxDVeebUCtwAK/FG3dMcYjml1quBiR
-# KMQSDjXY+WJN7AT3lL3f3FKn7BarpPpAMz2ZhGD9l6pUxuAbxOVLTjrP3yzXibh9
-# qCagTW+hviSdlAwTSRYPv036XlakxWZ56x09kWvQMTO2pzHxqqX/z1saKwkTbCHd
-# QAXQId6FQ8rbVnHCU0V3asJC+xdX3AfSxHtZLaxiGwbSvLhYZZDCTHI+sky9ttzF
-# iNOj6PWwbHwvVBzN5DSVUGRuWAzKf7CADCsabCxIGjrgv3Lv9NcZf2ZEaAKNbiGl
-# 62J5VdjLOnRO05stO2EzCCYQ6Bh/2xYkFGkCmDylixKFIrxoY5BPVDUQJFpsMuMb
-# Cim3WsJfdtrdWd2ROWLjJ3lhwm+zAF6WuZM/69HmZgk36zff8C6s+GEau9Ro6K9G
-# c1xsq0gI5aPmVLEExnBrYur1/MqjOW/F8PecEYnHDemxPWYZDfI+gSVPwbJptGv1
-# F0g67jrsaUAVy7rqgUdWG/zs20wBhbjU3JQIq6GCFM4wghTKBgorBgEEAYI3AwMB
-# MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCIZ+fikBWZ
+# fbsI2choluAMRAQlTBOpn7CyE+40qiGRdjANBgkqhkiG9w0BAQEFAASCAgCiE8Wo
+# PQ1gKS1WB3L0+cXbvrERsQE7G4UraaNoACqooqO1/r6Z+NrVQy0ismWdoRePoMAY
+# qkB4CSPGZMGgq5962l091Pm10j6s672xQzzZmyNLh8Zyy/OV8nRp1VDq9kHSA2Tr
+# p1tVkLaowpMw/iOHhIRzNBenvaV4RrU7xoSwtsinBn1b1GJ19pTAEaKSg5ppzqTh
+# Me1/cqr5mFdb1ZsjrZhjY4Q8LDzzJkUlim5ZLxlE4Ku0HVT516yyKHS7zkOOWk10
+# OGC0CjyAneoJJaGOCvlUtChE9WtqD3RoMCQlz8AmD2PA/VeSBtfZWtFE5/6imRi6
+# qVaktVVMN1ni5KUIbY2PqU5KW28mZgJLjhsBEahJEi2HHlokwtSvGuKC9+r3cPKX
+# FXUyNNEANzlIrYM29raFL0lGXUQEcD0ugM2F+tyo/yQ2ae2767DPrVml+CIo9eeC
+# v4gb6nBDIWySVtLNyls1jJ1oMeCl+mIrsLxalwFjQ7nhSF0e2twn5UmNypULyfZE
+# Jg5SuL7x21f1EAKY7ahIBxU2c5fAcA2YZ3aCsxqPskSJtiPsTQTFL2j7ihsTKMeT
+# WHS+s9hpJZVePrKzfJ6nQ0BxA/IhB2nmz5f1bhktfBL0GYqdXF5Zo4Rr/wSbJZUZ
+# pWurfwuqGJv2xCo2qyQLTgW8qL0Qyqg1vUotv6GCFM0wghTJBgorBgEEAYI3AwMB
+# MYIUuTCCFLUGCSqGSIb3DQEHAqCCFKYwghSiAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIEuy0SsltuZ/tw5gP4Sy7luL4qiB5LOtT686HDNevOB6AghfXQNUNEZt
-# hRgPMjAyNjExMTIxNzI0MzhaMAMCAQECEAnamW+Ko/pa5gK2CSe6uVygghGnMIIE
+# BAIBBQAEIEY93uLhn010+VKSyWabgRLh7ZPiO6LZVUJF40KrgyF0Aghspk7FFGsg
+# 3RgPMjAyNjEyMDIxMDI1MzZaMAMCAQECECc2G/s0JtmfCWTz/weLg7qgghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -677,17 +700,17 @@ function Write-TmtEndCard {
 # rDMtXndUg3qhJL4pA3ZUlo7w5lM5ml+A7ijr/3Gk2v4QRoDeE2ShmTXdHgtqo8L/
 # fT119mYcETycE2NYGRXsBl3N0rzDsHRr8P3TrprqhRrX04iS0P7eQ+lDxgS3yhGn
 # 3OzWGhDt9Gf2x1qe0/qdhFAVOkXxzMZz4Uat6xsAfzX0+/m8GEKW5Ojw/HY+kLvV
-# wzSPOzGCAlYwggJSAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
+# wzSPOzGCAlUwggJRAgEBMIGGMHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhh
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjQzOFowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIJll
-# 950FEdHaHCoPkCRnUzh11dgmUAJ69KvmZwJTHJuDMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjUzNlowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIE5G
+# 3UarpMnN6/6MqAEgp37X/88VeKS2w7LqjV9MjmvfMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEA4C+vjsQGW5oPZg3cG3q1lq2ISAgKhD3K8TL2lFtdk+4CIDEg
-# KXLcbbCX4hXjFmeadWQORhDu7D1hAVXprvngSRYl
+# zj0EAwIERjBEAiBuK55v4STNUelT3q4bPuGotj6lwORrP3YKssbt3qElRAIgc4P6
+# V0r+F8UMy+aRFnpGVa/pvRZ4N/jK2rHSkvUnlkQ=
 # SIG # End signature block

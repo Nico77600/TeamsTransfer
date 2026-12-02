@@ -52,7 +52,7 @@ BeforeAll {
         if ((Test-Path -LiteralPath $outCfg) -and $Arguments -notcontains '-ConfigPath') { $Arguments = @($Arguments) + @('-ConfigPath', $outCfg) }
         foreach ($a in $Arguments + '-DevelopmentMode') { $psi.ArgumentList.Add([string]$a) }
         foreach ($k in 'TMT_ICONS', 'NO_COLOR', 'WT_SESSION', 'TERM_PROGRAM') { [void]$psi.Environment.Remove($k) }
-        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = (Join-Path $script:Temp 'no-local-config.psd1')
+        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = if ($Arguments -contains '-ConfigPath') { Join-Path $script:Temp 'no-local-config.psd1' } else { Get-IsolatedLocalConfig -Directory (Join-Path $script:Temp 'isolated') }
         $psi.Environment['TEAMSTRANSFER_LOG_FOLDER'] = (Join-Path $Cwd 'logs')
         $p = [Diagnostics.Process]::Start($psi)
         $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()

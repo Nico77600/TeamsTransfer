@@ -9,10 +9,8 @@ The exact package versions, selected entries, lengths, SHA-512 (package) and SHA
 | Dependency | Version | Deployment | License / retained notice |
 |---|---|---|---|
 | Microsoft.Web.WebView2 | 1.0.4258.31 | `lib\gui\Microsoft.Web.WebView2.Core.dll`, `lib\gui\Microsoft.Web.WebView2.Wpf.dll`, `lib\gui\runtimes\win-x64\native\WebView2Loader.dll`, `lib\gui\runtimes\win-arm64\native\WebView2Loader.dll` | [Microsoft license](lib/licenses/WebView2/LICENSE.txt), [notice](lib/licenses/WebView2/NOTICE.txt) |
-| WPF-UI | 4.1.0 | `lib\gui\Wpf.Ui.dll` | [MIT](lib/licenses/WPF-UI/LICENSE.md), [complete embedded-component notices](lib/licenses/WPF-UI/ThirdPartyNotices.txt) |
-| WPF-UI.Abstractions | 4.1.0 | `lib\gui\Wpf.Ui.Abstractions.dll` | Same retained WPF-UI license and third-party notices |
 
-The Microsoft Edge WebView2 **runtime** is not redistributed. It is installed with Windows 11 and Microsoft 365 Apps, or from the Microsoft WebView2 download page. The console shows a clear message when it is missing and keeps working without the Explorer preview.
+The console uses native .NET 10 WPF Fluent theming (PowerShell 7.6+) with no third-party WPF UI library. The Microsoft Edge WebView2 **runtime** is not redistributed. It is installed with Windows 11 and Microsoft 365 Apps, or from the Microsoft WebView2 download page. The console shows a clear message when it is missing and keeps working without the Explorer preview.
 
 ## Engine dependencies
 
@@ -26,7 +24,7 @@ The SQLite libraries are the original binaries of the NuGet packages, unchanged;
 
 ## Embedded and platform components
 
-The WPF-UI notice file includes attribution and terms for VirtualizingWrapPanel, Fluent System Icons, .NET WPF, Windows UI XAML and the Segoe Fluent Icons font reference. Preserve it unchanged. The fonts used by Windows are platform references, not font files distributed by this package.
+The fonts used by Windows (Segoe UI Variable, Segoe Fluent Icons) are platform references, not font files distributed by this package.
 
 Windows, PowerShell, .NET and the installed Microsoft Edge WebView2 runtime keep their respective platform terms and are not redistributed by this package.
 

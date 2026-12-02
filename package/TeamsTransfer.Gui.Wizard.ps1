@@ -6,19 +6,27 @@ param($Pkg, $Config, $Side)
 Import-Module (Join-Path $Pkg 'TeamsTransfer.psd1') -Force
 Initialize-TmtEngine
 $s = $Config[$Side]
-foreach ($k in 'TenantId', 'ClientId', 'CertificateThumbprint') { if (-not $s[$k]) { throw "$Side.$k is empty: fill config\TeamsTransfer.config.local.psd1." } }
+foreach ($k in 'TenantId', 'ClientId') { if (-not $s[$k]) { throw "$Side.$k is empty: fill config\TeamsTransfer.config.local.psd1." } }
+$thumb = [string]$s.CertificateThumbprint
+$pfx = [string]$s.CertificatePath
+if (-not $thumb -and -not $pfx) { throw "$Side.CertificateThumbprint is empty: fill CertificateThumbprint or CertificatePath in config\TeamsTransfer.config.local.psd1." }
 $cloud = [TeamsTransfer.GraphCloud]($(if ($s.Cloud) { $s.Cloud } else { 'Global' }))
-$provider = [TeamsTransfer.CertificateTokenProvider]::FromThumbprint([string]$s.TenantId, [string]$s.ClientId, [string]$s.CertificateThumbprint, $cloud, $null)
+$provider = if ($pfx) {
+    [TeamsTransfer.CertificateTokenProvider]::FromPfx([string]$s.TenantId, [string]$s.ClientId, $pfx, $null, $cloud, $null)
+} else {
+    [TeamsTransfer.CertificateTokenProvider]::FromThumbprint([string]$s.TenantId, [string]$s.ClientId, $thumb, $cloud, $null)
+}
 $token = $provider.GetTokenAsync([Threading.CancellationToken]::None).GetAwaiter().GetResult()
+$roles = @([TeamsTransfer.CertificateTokenProvider]::DecodeJwtRoles($token))
 $payload = ($token -split '\.')[1].Replace('-', '+').Replace('_', '/')
 $payload = $payload.PadRight($payload.Length + (4 - $payload.Length % 4) % 4, '=')
 $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
 # Only the roles leave this script: never the token.
-[pscustomobject]@{ Roles = @($claims.roles | ForEach-Object { [string]$_ }); Expires = [DateTimeOffset]::FromUnixTimeSeconds([long]$claims.exp).ToString('u') }
+[pscustomobject]@{ Roles = $roles; Expires = [DateTimeOffset]::FromUnixTimeSeconds([long]$claims.exp).ToString('u') }
 '@
 
 $script:TtgArchiveScript = @'
-param($Pkg, $Demo, $Support, $StoreRoot, $Out, $Users, $Conversation, $Viewer, $Title)
+param($Pkg, $Demo, $Support, $StoreRoot, $Out, $Users, $Conversation, $Viewer, $Title, $Window)
 Import-Module (Join-Path $Pkg 'TeamsTransfer.psd1') -Force
 if ($Demo) { Initialize-TmtEngine -AdditionalSource $Support } else { Initialize-TmtEngine }
 $store = Open-TmtStore -Root $StoreRoot -ReadOnly
@@ -27,6 +35,7 @@ try {
     if ($Users) { $a.Users = @($Users) }
     if ($Conversation) { $a.Conversation = @($Conversation) }
     if ($Viewer) { $a.Viewer = $Viewer }
+    if ($Window) { $a.Window = $Window }
     $r = Export-TmtArchive @a
     [pscustomobject]@{ Path = $Out; Index = (Join-Path $Out 'index.html'); Messages = $r.Messages; Conversations = $r.Conversations }
 } finally { $store.Dispose() }
@@ -196,17 +205,6 @@ function Get-TtgApplyMessage {
     return "This will $what.`n`nTarget tenant: $Tenant`nStore: $StoreRoot$extra`n`nContinue?"
 }
 
-function Get-TtgExitInfo {
-    param([int]$ExitCode, [string]$Mode, [bool]$Preview)
-    switch ($ExitCode) {
-        0 { @{ Light = 'Green'; Title = $(if ($Preview) { 'Preview complete: nothing was written' } else { 'Complete' }) } }
-        1 { @{ Light = 'Red'; Title = 'Failed' } }
-        2 { @{ Light = 'Amber'; Title = 'Not complete: nothing was lost, run it again to continue' } }
-        3 { @{ Light = 'Amber'; Title = $(if ($Mode -eq 'Plan') { 'The plan has blockers: fix them and plan again' } else { 'Uncertain items: settle them before running again' }) } }
-        default { @{ Light = 'Gray'; Title = "Exit code $ExitCode" } }
-    }
-}
-
 function Add-TtgKpi {
     # A card: label, big number, status pill (Level Ok / Warn / Fail; none for a plain number).
     param($Panel, [string]$Label, [string]$Value, [string]$Level, [string]$PillText)
@@ -291,8 +289,7 @@ function Set-TtgExplorerMessage {
     $panel = $root.FindName('ExplorerMessage')
     if ($Hide) { $panel.Visibility = 'Collapsed'; return }
     $root.FindName('ExplorerMessageText').Text = $Text
-    $parsed = [Wpf.Ui.Controls.SymbolRegular]::Chat24
-    if ([Enum]::TryParse([Wpf.Ui.Controls.SymbolRegular], $Icon, $true, [ref]$parsed)) { $root.FindName('ExplorerMessageIcon').Symbol = $parsed }
+    $root.FindName('ExplorerMessageIcon').Text = Get-TtgGlyph $Icon
     $panel.Visibility = 'Visible'
     if ($T.WebView) { $T.WebView.Visibility = 'Collapsed' }
 }
@@ -430,7 +427,7 @@ function New-TtgField {
             $c1 = [System.Windows.Controls.ColumnDefinition]::new(); $c1.Width = [System.Windows.GridLength]::Auto
             $g.ColumnDefinitions.Add($c0); $g.ColumnDefinitions.Add($c1)
             $ctl = [System.Windows.Controls.TextBox]::new(); $ctl.Text = [string]$Default
-            $btn = [Wpf.Ui.Controls.Button]::new(); $btn.Content = '...'; $btn.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0); $btn.Tag = $ctl
+            $btn = [System.Windows.Controls.Button]::new(); $btn.Content = '...'; $btn.Padding = [System.Windows.Thickness]::new(10, 4, 10, 4); $btn.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0); $btn.Tag = $ctl
             [System.Windows.Automation.AutomationProperties]::SetName($btn, "Browse for $($Spec.Label)")
             [System.Windows.Controls.Grid]::SetColumn($btn, 1)
             Add-TtgHandler $btn 'Click' { param($s, $e) $p = Select-TtgFile -Title 'Choose a CSV file' -Filter 'CSV files (*.csv)|*.csv|All files (*.*)|*.*'; if ($p) { $s.Tag.Text = $p } }
@@ -490,7 +487,6 @@ function Show-TtgExplorer {
     }
     Update-TtgExplorerList
     Initialize-TtgWebView
-    $root = $T.Pages.Explorer.Root
     if (@($T.Explorer.Items).Count -eq 0) { Set-TtgExplorerMessage -Text $(if (Test-TtgStoreExists) { 'The store holds no user or conversation yet. Run Inventory and Export.' } else { "No store at $($T.StoreRoot) yet. Run Inventory and Export first." }) -Icon 'Database24' }
 }
 
@@ -511,7 +507,8 @@ function Open-TtgArchiveFor {
     $users = if ($Entry.Kind -eq 'User') { @($Entry.Key) } else { @() }
     $conv = if ($Entry.Kind -eq 'Chat') { @($Entry.Key) } else { @() }
     $viewer = if ($Entry.Kind -eq 'User') { $Entry.Key } else { '' }
-    [void](Start-TtgBackground -ScriptText $script:TtgArchiveScript -ArgumentList @($T.PackageRoot, $T.Demo, $T.Support, $T.StoreRoot, $out, $users, $conv, $viewer, "Teams Transfer - $($Entry.Title)") -Tag $Entry -OnDone {
+    $periodWindow = Get-TtgSelectedPeriodWindow
+    [void](Start-TtgBackground -ScriptText $script:TtgArchiveScript -ArgumentList @($T.PackageRoot, $T.Demo, $T.Support, $T.StoreRoot, $out, $users, $conv, $viewer, "Teams Transfer - $($Entry.Title)", $periodWindow) -Tag $Entry -OnDone {
             param($o, $errs, $entry)
             $t = Get-TtgState
             $t.Explorer.Busy = $false
@@ -537,7 +534,12 @@ function New-TtgExplorerPage {
     $root = Read-TtgXaml 'Page.Explorer.xaml'
     $T.Pages[$Entry.Key] = @{ Key = $Entry.Key; Title = $Entry.Title; Root = $root; OnShow = { Show-TtgExplorer } }
     $T.Explorer = @{ Items = @(); Version = -1; Mode = 'Users'; Pending = $null; Archives = 0; Navigations = [Collections.Generic.List[string]]::new(); Blocked = [Collections.Generic.List[string]]::new() }
-    Add-TtgHandler ($root.FindName('ExplorerSearch')) 'TextChanged' { Update-TtgExplorerList }
+    Add-TtgHandler ($root.FindName('ExplorerSearch')) 'TextChanged' {
+        $t = Get-TtgState
+        $hint = $t.Pages.Explorer.Root.FindName('ExplorerSearchHint')
+        if ($hint) { $hint.Visibility = if ($t.Pages.Explorer.Root.FindName('ExplorerSearch').Text) { 'Collapsed' } else { 'Visible' } }
+        Update-TtgExplorerList
+    }
     Add-TtgHandler ($root.FindName('ModeUsers')) 'Click' { (Get-TtgState).Explorer.Mode = 'Users'; Update-TtgExplorerList }
     Add-TtgHandler ($root.FindName('ModeChats')) 'Click' { (Get-TtgState).Explorer.Mode = 'Chats'; Update-TtgExplorerList }
     Add-TtgHandler ($root.FindName('ExplorerList')) 'SelectionChanged' {
@@ -650,6 +652,43 @@ function Add-TtgFieldHandler {
     }
 }
 
+function Get-TtgSelectedPeriodWindow {
+    # Translates the Period radio buttons + DatePickers into a -Window string ('' | 'Nm' | 'yyyy-MM-dd..yyyy-MM-dd').
+    $T = $script:Ttg
+    if ($null -eq $T.Pages.Task) { return '' }
+    $root = $T.Pages.Task.Root
+    if ($T.Task -notin 'Export', 'Browse') { return '' }
+    if ([bool]$root.FindName('PeriodMonths').IsChecked) {
+        $mText = $root.FindName('PeriodMonthsBox').Text.Trim()
+        if ($mText -match '^\d+$') { return "${mText}m" }
+        return $mText
+    }
+    if ([bool]$root.FindName('PeriodDates').IsChecked) {
+        $d1 = $root.FindName('PeriodFromPicker').SelectedDate
+        $d2 = $root.FindName('PeriodToPicker').SelectedDate
+        if ($d1 -and $d2) {
+            return ('{0}..{1}' -f $d1.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture), $d2.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture))
+        }
+    }
+    return ''
+}
+
+function Update-TtgPeriodUi {
+    $T = $script:Ttg
+    if ($null -eq $T.Pages.Task) { return }
+    $root = $T.Pages.Task.Root
+    $show = ($T.Task -in 'Export', 'Browse')
+    $root.FindName('PeriodPanel').Visibility = if ($show) { 'Visible' } else { 'Collapsed' }
+    if (-not $show) { return }
+    $root.FindName('PeriodMonthsPanel').Visibility = if ([bool]$root.FindName('PeriodMonths').IsChecked) { 'Visible' } else { 'Collapsed' }
+    $root.FindName('PeriodDatesPanel').Visibility = if ([bool]$root.FindName('PeriodDates').IsChecked) { 'Visible' } else { 'Collapsed' }
+    $w = Get-TtgSelectedPeriodWindow
+    if ($T.Form.Export -and $T.Form.Export.More.Contains('Window')) {
+        $T.Form.Export.More['Window'].Control.Text = $w
+    }
+    Update-TtgTaskText
+}
+
 function Get-TtgTaskParams {
     # The form of the chosen task -> CLI parameters. Returns @{ Params; Error; Summary }.
     $T = $script:Ttg
@@ -665,12 +704,26 @@ function Get-TtgTaskParams {
             if ($null -eq $v -or "$v" -eq '') { continue }
             $params[$f.Spec.Name] = $v
         }
+        if ($task -in 'Export', 'Browse' -and $T.Pages.Task) {
+            $root = $T.Pages.Task.Root
+            if ([bool]$root.FindName('PeriodDates').IsChecked) {
+                $d1 = $root.FindName('PeriodFromPicker').SelectedDate
+                $d2 = $root.FindName('PeriodToPicker').SelectedDate
+                if (-not $d1 -or -not $d2) { $err = 'Choose both the start date and the end date.' }
+                elseif ($d1 -gt $d2) { $err = 'The start date is after the end date.' }
+                else { $params.Window = ('{0}..{1}' -f $d1.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture), $d2.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)) }
+            } elseif ([bool]$root.FindName('PeriodMonths').IsChecked) {
+                $mw = Get-TtgSelectedPeriodWindow
+                try { [void](Resolve-TmtWindow $mw); $params.Window = $mw } catch { $err = $_.Exception.Message }
+            }
+        }
         if ($scope -eq 'all') { $params.AllStoreUsers = $true }
         $required = switch ($scope) { 'user' { 'Users' } 'csv' { 'Users' } 'team' { 'Teams' } 'lot' { 'Lot' } default { $null } }
         if ($required -and -not $params[$required]) { $err = switch ($required) { 'Users' { $(if ($scope -eq 'csv') { 'Choose the CSV file.' } else { 'Type the user to use.' }) } 'Teams' { 'Type the team to use.' } default { 'Choose a lot.' } } }
         if ($scope -eq 'csv' -and -not $err -and -not (Test-Path -LiteralPath ([string]$params.Users) -PathType Leaf)) { $err = "CSV file not found: $($params.Users)" }
     } catch { $err = $_.Exception.Message }
     $summary = switch ($scope) { 'user' { "user $(if ($params.Users) { $params.Users } else { '(to type)' })" } 'csv' { "users of $(Split-Path -Leaf ([string]$params.Users))" } 'team' { "team $($params.Teams)" } 'lot' { "lot $($params.Lot)" } 'all' { 'everyone in the store' } 'sample' { "sample of $($params.SampleUsers) user(s)" } default { 'the store' } }
+    if ($params.Window -and $task -in 'Export', 'Browse') { $summary += " (period $($params.Window))" }
     return @{ Params = $params; Error = $err; Summary = $summary }
 }
 
@@ -703,9 +756,7 @@ function Set-TtgTask {
     $root = $T.Pages.Task.Root
     foreach ($c in $root.FindName('TaskCards').Children) {
         $sel = ($c.Tag -eq $Key)
-        $c.SetResourceReference([System.Windows.Controls.Border]::BorderBrushProperty, $(if ($sel) { 'TmtBrand' } else { 'CardStrokeColorDefaultBrush' }))
-        $c.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, $(if ($sel) { 'TmtAccentSoft' } else { 'CardBackgroundFillColorDefaultBrush' }))
-        $c.BorderThickness = [System.Windows.Thickness]::new($(if ($sel) { 2 } else { 1 }))
+        if ($c -is [System.Windows.Controls.Primitives.ToggleButton]) { $c.IsChecked = $sel }
     }
     $def = $T.TaskDef[$Key]
     $root.FindName('ScopeTitle').Text = $def.ScopeTitle
@@ -725,9 +776,13 @@ function Set-TtgTask {
     $more = $root.FindName('MoreFields'); $more.Children.Clear()
     foreach ($f in $T.Form[$Key].More.Values) { [void]$more.Children.Add($f.Panel) }
     $root.FindName('MoreExpander').Visibility = if ($T.Form[$Key].More.Count) { 'Visible' } else { 'Collapsed' }
-    # A task without any field to fill (Browse: the viewer picks the user or the conversation itself) shows no empty "On what?" box.
     $hasFields = (@($def.Scopes | Where-Object { @($_.Fields).Count -gt 0 }).Count -gt 0) -or ($def.More.Count -gt 0)
     $root.FindName('ScopeCard').Visibility = if ($hasFields) { 'Visible' } else { 'Collapsed' }
+    $root.FindName('PeriodPanel').Visibility = if ($Key -in 'Export', 'Browse') { 'Visible' } else { 'Collapsed' }
+    if ($Key -eq 'Browse' -and $root.FindName('ScopeCard').Visibility -eq 'Collapsed') {
+        # Browse keeps its compact ScopeCard hidden unless the user opens period options
+        $root.FindName('PeriodPanel').Visibility = 'Collapsed'
+    }
     $T.Preview = $null
     Update-TtgTaskText
 }
@@ -762,23 +817,168 @@ function New-TtgTaskPanel {
     $T.Pages.Task = @{ Root = $root }
     $cards = $root.FindName('TaskCards')
     foreach ($t in (Get-TtgTaskCatalog)) {
-        $b = [System.Windows.Controls.Border]::new(); $b.Tag = $t.Key; $b.Margin = [System.Windows.Thickness]::new(0, 0, 10, 0); $b.Padding = [System.Windows.Thickness]::new(16, 14, 16, 14)
-        $b.CornerRadius = [System.Windows.CornerRadius]::new(10); $b.BorderThickness = [System.Windows.Thickness]::new(1); $b.Cursor = [System.Windows.Input.Cursors]::Hand
-        $b.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, 'CardBackgroundFillColorDefaultBrush')
-        $b.SetResourceReference([System.Windows.Controls.Border]::BorderBrushProperty, 'CardStrokeColorDefaultBrush')
+        $b = [System.Windows.Controls.Primitives.ToggleButton]::new(); $b.Tag = $t.Key; $b.Margin = [System.Windows.Thickness]::new(0, 0, 10, 0)
+        $b.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, 'TtTaskCard')
         $sp = [System.Windows.Controls.StackPanel]::new()
         $tile = [System.Windows.Controls.Border]::new(); $tile.Width = 40; $tile.Height = 40; $tile.CornerRadius = [System.Windows.CornerRadius]::new(9); $tile.HorizontalAlignment = 'Left'
         $tile.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, 'TmtAccentSoft')
-        $ic = New-TtgSymbolIcon $t.Icon; $ic.FontSize = 22; $ic.HorizontalAlignment = 'Center'; $ic.VerticalAlignment = 'Center'; $ic.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'TmtBrandText'); $tile.Child = $ic
+        $ic = New-TtgSymbolIcon $t.Icon; $ic.FontSize = 22; $ic.HorizontalAlignment = 'Center'; $ic.VerticalAlignment = 'Center'; Set-TtgRef $ic Foreground 'TmtBrandText'; $tile.Child = $ic
         $n = [System.Windows.Controls.TextBlock]::new(); $n.Text = $t.Name; $n.FontSize = 16; $n.FontWeight = [System.Windows.FontWeights]::SemiBold; $n.Margin = [System.Windows.Thickness]::new(0, 10, 0, 0); $n.TextWrapping = 'Wrap'; Set-TtgRef $n Foreground 'TextFillColorPrimaryBrush'
         $cd = [System.Windows.Controls.TextBlock]::new(); $cd.Text = $t.Code; $cd.FontSize = 11; $cd.FontWeight = [System.Windows.FontWeights]::SemiBold; Set-TtgRef $cd Foreground 'TmtBrandText'
         $s = [System.Windows.Controls.TextBlock]::new(); $s.Text = $t.Sentence; $s.FontSize = 12; $s.TextWrapping = 'Wrap'; $s.Margin = [System.Windows.Thickness]::new(0, 6, 0, 0); Set-TtgRef $s Foreground 'TextFillColorSecondaryBrush'
         foreach ($e in $tile, $n, $cd, $s) { [void]$sp.Children.Add($e) }
-        $b.Child = $sp
+        $b.Content = $sp
         [System.Windows.Automation.AutomationProperties]::SetName($b, "Task: $($t.Name)")
-        Add-TtgHandler $b 'MouseLeftButtonUp' { param($sn, $e) Set-TtgTask -Key ([string]$sn.Tag) }
+        Add-TtgHandler $b 'Click' { param($sn, $e) Set-TtgTask -Key ([string]$sn.Tag) }
         [void]$cards.Children.Add($b)
     }
+    foreach ($pn in 'PeriodAll', 'PeriodMonths', 'PeriodDates') { Add-TtgHandler ($root.FindName($pn)) 'Click' { Update-TtgPeriodUi } }
+    Add-TtgHandler ($root.FindName('PeriodMonthsBox')) 'LostKeyboardFocus' { Update-TtgPeriodUi }
+    Add-TtgHandler ($root.FindName('PeriodFromPicker')) 'SelectedDateChanged' { Update-TtgPeriodUi }
+    Add-TtgHandler ($root.FindName('PeriodToPicker')) 'SelectedDateChanged' { Update-TtgPeriodUi }
+    Add-TtgHandler ($root.FindName('JobsAllButton')) 'Click' { Open-TtgJobOverview }
+    Add-TtgHandler ($root.FindName('LotPauseBtn')) 'Click' { Invoke-TtgLotAction -Action 'Pause' }
+    Add-TtgHandler ($root.FindName('LotResumeBtn')) 'Click' { Invoke-TtgLotAction -Action 'Resume' }
+    Add-TtgHandler ($root.FindName('LotCloseBtn')) 'Click' { Invoke-TtgLotAction -Action 'Close' }
+}
+
+function Open-TtgJobOverview {
+    $T = $script:Ttg
+    try {
+        $path = Write-TmtJobOverview -OutRoot $T.OutRoot
+        Open-TtgPath $path
+    } catch { Add-TtgError $_ }
+}
+
+function Update-TtgLotActions {
+    $T = $script:Ttg
+    if ($null -eq $T.Pages.Task) { return }
+    $root = $T.Pages.Task.Root
+    $card = $root.FindName('LotActionsCard')
+    $snap = $T.Snapshot
+    if (-not $snap -or -not @($snap.Lots).Count) { $card.Visibility = 'Collapsed'; return }
+    $combo = $root.FindName('LotActionsCombo')
+    $prev = [string]$combo.SelectedItem
+    $combo.Items.Clear()
+    foreach ($l in $snap.Lots) { [void]$combo.Items.Add("$($l.Name) ($($l.State))") }
+    if ($prev -and $combo.Items.Contains($prev)) { $combo.SelectedItem = $prev }
+    elseif ($combo.Items.Count -gt 0) { $combo.SelectedIndex = 0 }
+    $card.Visibility = 'Visible'
+}
+
+function Invoke-TtgLotAction {
+    param([Parameter(Mandatory)][ValidateSet('Pause', 'Resume', 'Close')][string]$Action)
+    $T = $script:Ttg
+    $root = $T.Pages.Task.Root
+    $sel = [string]$root.FindName('LotActionsCombo').SelectedItem
+    if (-not $sel) { return }
+    $lotName = ($sel -replace '\s*\([^)]+\)$', '').Trim()
+    if ($Action -eq 'Close') {
+        if (-not (Confirm-TtgAction -Title 'Close verified lot' -Message "Close lot '$lotName'? Closed is a final state; nothing is changed in any tenant." -Warning -ConfirmText 'Close lot')) { return }
+    }
+    $store = $null
+    try {
+        $store = Open-TmtStore -Root $T.StoreRoot
+        $info = $store.GetLot($lotName)
+        if ($null -eq $info) { throw "Lot '$lotName' not found." }
+        switch ($Action) {
+            'Pause'  { [void]$store.TransitionLot([long]$info.Id, [TeamsTransfer.LotState]::Paused, 'paused from console'); Set-TtgStatus "Lot '$lotName' paused." }
+            'Resume' {
+                if ([string]$info.State -ne 'Paused' -or $null -eq $info.PreviousState) { throw "Lot '$lotName' is $($info.State), not Paused." }
+                [void]$store.TransitionLot([long]$info.Id, ([TeamsTransfer.LotState]$info.PreviousState), 'resumed from console')
+                Set-TtgStatus "Lot '$lotName' resumed to $($info.PreviousState)."
+            }
+            'Close'  { [void]$store.TransitionLot([long]$info.Id, [TeamsTransfer.LotState]::Closed, 'closed from console'); Set-TtgStatus "Lot '$lotName' closed." }
+        }
+    } catch {
+        [void](Show-TtgModal -Title "Lot action ($Action)" -Message (ConvertTo-TtgFriendlyMessage $_.Exception.Message) -ConfirmText 'OK' -SingleButton)
+    } finally {
+        if ($null -ne $store) { try { $store.Dispose() } catch { } }
+    }
+    $T.Snapshot = Get-TtgStoreSnapshot
+    Update-TtgLotActions
+}
+
+function Update-TtgJobsPanel {
+    $T = $script:Ttg
+    if ($null -eq $T.Pages.Task -or $T.Demo) { return }
+    $root = $T.Pages.Task.Root
+    $card = $root.FindName('ContinueJobsCard')
+    $unHost = $root.FindName('JobsUnfinishedHost'); $unHost.Children.Clear()
+    $finExp = $root.FindName('JobsFinishedExpander')
+    $finHost = $root.FindName('JobsFinishedHost'); $finHost.Children.Clear()
+    $listing = Get-TmtJobListing -OutRoot $T.OutRoot -FinishedLimit 30
+    if ($listing.Unfinished.Count -eq 0 -and $listing.FinishedTotal -eq 0) { $card.Visibility = 'Collapsed'; return }
+    $card.Visibility = 'Visible'
+    $addRow = {
+        param($TargetHost, $Job, [bool]$ShowContinue)
+        $g = [System.Windows.Controls.Grid]::new(); $g.Margin = [System.Windows.Thickness]::new(0, 4, 0, 4)
+        foreach ($w in 'Star', 'Auto', 'Auto') { $cd = [System.Windows.Controls.ColumnDefinition]::new(); $cd.Width = if ($w -eq 'Star') { [System.Windows.GridLength]::new(1, 'Star') } else { [System.Windows.GridLength]::Auto }; $g.ColumnDefinitions.Add($cd) }
+        $sp = [System.Windows.Controls.StackPanel]::new()
+        $t1 = [System.Windows.Controls.TextBlock]::new(); $t1.Text = Get-TtgShown "$($Job.Title) ($($Job.Name))"; $t1.FontWeight = [System.Windows.FontWeights]::SemiBold; Set-TtgRef $t1 Foreground 'TextFillColorPrimaryBrush'
+        $t2 = [System.Windows.Controls.TextBlock]::new(); $t2.Text = Get-TtgShown "$($Job.Why)$(if ($Job.Progress) { ' · ' + $Job.Progress })"; $t2.FontSize = 12; $t2.TextWrapping = 'Wrap'; Set-TtgRef $t2 Foreground 'TextFillColorSecondaryBrush'
+        [void]$sp.Children.Add($t1); [void]$sp.Children.Add($t2); [void]$g.Children.Add($sp)
+        if ($ShowContinue -and -not $Job.Alive) {
+            $cb = [System.Windows.Controls.Button]::new(); $cb.Content = 'Continue'; $cb.Padding = [System.Windows.Thickness]::new(10, 4, 10, 4); $cb.Margin = [System.Windows.Thickness]::new(8, 0, 0, 0); $cb.VerticalAlignment = 'Center'; $cb.Tag = $Job
+            [System.Windows.Controls.Grid]::SetColumn($cb, 1)
+            Add-TtgHandler $cb 'Click' { param($s, $e) Invoke-TtgResumeJob -Job $s.Tag }
+            [void]$g.Children.Add($cb)
+        }
+        $db = [System.Windows.Controls.Button]::new(); $db.Content = 'Delete'; $db.Padding = [System.Windows.Thickness]::new(10, 4, 10, 4); $db.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0); $db.VerticalAlignment = 'Center'; $db.Tag = $Job
+        $db.IsEnabled = -not $Job.Alive
+        [System.Windows.Controls.Grid]::SetColumn($db, 2)
+        Add-TtgHandler $db 'Click' { param($s, $e) Invoke-TtgDeleteJob -Job $s.Tag }
+        [void]$g.Children.Add($db)
+        [void]$TargetHost.Children.Add($g)
+    }
+    foreach ($j in $listing.Unfinished) { & $addRow $unHost $j $true }
+    if ($listing.Unfinished.Count -eq 0) {
+        $none = [System.Windows.Controls.TextBlock]::new(); $none.Text = 'No unfinished job.'; $none.FontSize = 12; Set-TtgRef $none Foreground 'TextFillColorSecondaryBrush'
+        [void]$unHost.Children.Add($none)
+    }
+    if ($listing.FinishedTotal -gt 0) {
+        $finExp.Header = "Finished ($($listing.FinishedTotal))"
+        $finExp.Visibility = 'Visible'
+        foreach ($j in $listing.Finished) { & $addRow $finHost $j $false }
+    } else { $finExp.Visibility = 'Collapsed' }
+}
+
+function Invoke-TtgResumeJob {
+    param([Parameter(Mandatory)]$Job)
+    $resume = Get-TmtJobResumeText -Job $Job
+    $msg = "Already done (not redone):`n$($resume.AlreadyDone)`n`nChecked again:`n$($resume.CheckedAgain)`n`nRestarts at:`n$($resume.RestartsAt)"
+    if (-not (Confirm-TtgAction -Title "Continue $($Job.Name)?" -Message $msg -ConfirmText 'Continue job')) { return }
+    $taskKey = switch ($Job.Mode) {
+        'Assess'    { 'Estimate' }
+        'Inventory' { 'Export' }
+        'Export'    { 'Export' }
+        'Files'     { 'Export' }
+        'Archive'   { 'Browse' }
+        'Plan'      { 'Import' }
+        'Ghosts'    { 'Import' }
+        'CopyFiles' { 'Import' }
+        'Import'    { 'Import' }
+        'Verify'    { 'Verify' }
+        'Report'    { 'Verify' }
+        default     { 'Export' }
+    }
+    Switch-TtgTask -Spec @{ Task = $taskKey; Lot = $Job.Lot }
+    Select-TtgStep 3
+}
+
+function Invoke-TtgDeleteJob {
+    param([Parameter(Mandatory)]$Job)
+    $T = $script:Ttg
+    try {
+        $plan = Get-TmtJobRemovalPlan -OutRoot $T.OutRoot -Name $Job.Name
+        if (-not $plan.CanDelete) { [void](Show-TtgModal -Title 'Cannot delete job' -Message $plan.RefuseWhy -ConfirmText 'OK' -SingleButton); return }
+        $msg = "Delete job folder '$($Job.Name)' ($($plan.FileCount) file(s))?`n`nFolder: $(Get-TtgShown $plan.Folder)`n`n$($plan.Assurance)"
+        if (Confirm-TtgAction -Title 'Delete job folder' -Message $msg -Warning -ConfirmText 'Delete folder') {
+            [void](Remove-TmtJob -OutRoot $T.OutRoot -Name $Job.Name -Confirm:$false)
+            Set-TtgStatus "Deleted job folder $($Job.Name)."
+            Update-TtgJobsPanel
+        }
+    } catch { Add-TtgError $_ }
 }
 #endregion
 
@@ -788,6 +988,7 @@ function New-TtgSetupPanel {
     $T = $script:Ttg
     $root = Read-TtgXaml 'Step.Setup.xaml'
     $T.Pages.Home = @{ Root = $root }
+    Add-TtgHandler ($root.FindName('MachineRefresh')) 'Click' { Update-TtgMachineChecks }
     Add-TtgHandler ($root.FindName('StoreBrowse')) 'Click' { $t = Get-TtgState; $p = Select-TtgFolder -Description 'Choose the store folder' -Initial $t.StoreRoot; if ($p) { Set-TtgStoreRoot $p; Update-TtgSetup } }
     Add-TtgHandler ($root.FindName('StoreRefresh')) 'Click' {
         $t = Get-TtgState; $text = $t.Pages.Home.Root.FindName('StoreCombo').Text
@@ -807,6 +1008,42 @@ function New-TtgSetupPanel {
     Add-TtgHandler ($root.FindName('SetLogOpen')) 'Click' { Open-TtgPath ((Get-TtgState).LogFolder) }
     Add-TtgHandler ($root.FindName('SetOutOpen')) 'Click' { Open-TtgPath (Join-Path (Get-TtgState).OutRoot 'reports') }
     foreach ($side in 'Source', 'Target') { Show-TtgRoles -Side $side }
+}
+
+function Update-TtgMachineChecks {
+    $T = $script:Ttg
+    if ($null -eq $T.Pages.Home) { return }
+    $host1 = $T.Pages.Home.Root.FindName('MachineChecksHost')
+    if ($null -eq $host1) { return }
+    $host1.Children.Clear()
+    $add = {
+        param([string]$Label, [string]$Value, [string]$Light)
+        $b = [System.Windows.Controls.Border]::new(); $b.CornerRadius = [System.Windows.CornerRadius]::new(8); $b.Padding = [System.Windows.Thickness]::new(10, 6, 12, 6); $b.Margin = [System.Windows.Thickness]::new(0, 0, 8, 6); $b.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, 'TmtInfoBg')
+        $sp = [System.Windows.Controls.StackPanel]::new(); $sp.Orientation = 'Horizontal'
+        $dot = [System.Windows.Shapes.Ellipse]::new(); $dot.Width = 9; $dot.Height = 9; $dot.Margin = [System.Windows.Thickness]::new(0, 0, 7, 0); $dot.VerticalAlignment = 'Center'; Set-TtgLight $dot $Light
+        $tx = [System.Windows.Controls.TextBlock]::new(); $tx.FontSize = 12; $tx.Text = "${Label}: $Value"; Set-TtgRef $tx Foreground 'TextFillColorPrimaryBrush'
+        [void]$sp.Children.Add($dot); [void]$sp.Children.Add($tx); $b.Child = $sp; [void]$host1.Children.Add($b)
+    }
+    $psOk = ($PSVersionTable.PSVersion -ge [version]'7.6')
+    & $add 'PowerShell' $PSVersionTable.PSVersion.ToString() $(if ($psOk) { 'Green' } else { 'Red' })
+    $cfgOk = -not [bool]$T.ConfigError
+    & $add 'Configuration' $(if ($cfgOk) { 'Valid' } else { 'Error' }) $(if ($cfgOk) { 'Green' } else { 'Red' })
+    $diskText = 'Local'
+    $diskLight = 'Green'
+    try {
+        $rootDrive = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($T.StoreRoot))
+        if ($rootDrive -and $rootDrive.Length -ge 2 -and $rootDrive[1] -eq ':') {
+            $di = [IO.DriveInfo]::new($rootDrive.Substring(0, 1))
+            if ($di.IsReady) {
+                $freeGb = [Math]::Round($di.AvailableFreeSpace / 1GB, 1)
+                $diskText = "$freeGb GB free"
+                $diskLight = if ($freeGb -lt 2) { 'Red' } elseif ($freeGb -lt 10) { 'Amber' } else { 'Green' }
+            }
+        }
+    } catch { $diskText = 'Unknown'; $diskLight = 'Amber' }
+    & $add 'Disk space' $diskText $diskLight
+    $wvVer = Test-TtgRuntimeWebView2
+    & $add 'WebView2' $(if ($wvVer) { 'Ready' } else { 'Optional (Explorer only)' }) $(if ($wvVer) { 'Green' } else { 'Amber' })
 }
 
 function Get-TtgConfigFile {
@@ -835,11 +1072,21 @@ function Update-TtgSetup {
         Add-TtgTile $tiles 'Exported messages' (Format-TmtNumber $snap.Messages); Add-TtgTile $tiles 'Store size' (Format-TmtBytes $snap.SegmentBytes)
         Add-TtgTile $tiles 'Files waiting' $(if ($snap.PendingFiles -gt 100000) { '100,000+' } else { Format-TmtNumber $snap.PendingFiles })
     }
+    Update-TtgMachineChecks
     Update-TtgTenant -Side 'Source'; Update-TtgTenant -Side 'Target'
     $notice = $root.FindName('HomeNotice')
-    if ($T.ConfigError) { $notice.Severity = 'Error'; $notice.Title = 'Configuration'; $notice.Message = $T.ConfigError; $notice.IsOpen = $true }
-    elseif ($T.Demo) { $notice.Severity = 'Warning'; $notice.Title = 'Demo mode'; $notice.Message = 'Synthetic tenants (Contoso to Northwind) and a temporary store: nothing leaves this machine.'; $notice.IsOpen = $true }
-    else { $notice.IsOpen = $false }
+    $nt = $root.FindName('HomeNoticeTitle'); $nm = $root.FindName('HomeNoticeText')
+    if ($T.ConfigError) {
+        $nt.Text = 'Configuration'; $nm.Text = ConvertTo-TtgFriendlyMessage $T.ConfigError
+        $notice.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, 'TmtCriticalBg')
+        Set-TtgRef $nt Foreground 'TmtCritical'
+        $notice.Visibility = 'Visible'
+    } elseif ($T.Demo) {
+        $nt.Text = 'Demo mode'; $nm.Text = 'Synthetic tenants (Contoso to Northwind) and a temporary store: nothing leaves this machine.'
+        $notice.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, 'TmtCautionBg')
+        Set-TtgRef $nt Foreground 'TmtCaution'
+        $notice.Visibility = 'Visible'
+    } else { $notice.Visibility = 'Collapsed' }
 }
 #endregion
 
@@ -974,8 +1221,9 @@ function Get-TtgChainSteps {
 function Start-TtgChain {
     param([Parameter(Mandatory)][string]$Kind, [Parameter(Mandatory)][object[]]$Steps, [string]$Title)
     $T = $script:Ttg
-    $chain = @{ Kind = $Kind; Steps = $Steps; Index = -1; Task = $T.Task; Stopping = $false; Done = $false; Started = [DateTime]::UtcNow; StopFile = Join-Path $T.JobsDir ('stop-' + [guid]::NewGuid().ToString('N') + '.flag')
-        Lot = $(if ($T.Preview -and $Kind -eq 'Run') { [string]$T.Preview.Lot } else { [string](Get-TtgTaskParams).Params.Lot }); Title = $Title; Apply = ($Kind -eq 'Run' -and $T.Task -eq 'Import'); Selected = 0; Id = [guid]::NewGuid().ToString('N') }
+    $chain = @{ Kind = $Kind; Steps = $Steps; Index = -1; Task = $T.Task; Stopping = $false; Paused = $false; Done = $false; Started = [DateTime]::UtcNow; StopFile = Join-Path $T.JobsDir ('stop-' + [guid]::NewGuid().ToString('N') + '.flag')
+        Lot = $(if ($T.Preview -and $Kind -eq 'Run') { [string]$T.Preview.Lot } else { [string](Get-TtgTaskParams).Params.Lot }); Title = $Title; Apply = ($Kind -eq 'Run' -and $T.Task -eq 'Import'); Selected = 0; Id = [guid]::NewGuid().ToString('N')
+        KeepAwake = $(if ($T.Pages.Verify -and $T.Pages.Verify.Root.FindName('KeepAwakeToggle')) { [bool]$T.Pages.Verify.Root.FindName('KeepAwakeToggle').IsChecked } else { $true }) }
     # The plan of an applied import is the one the preview made: its step is shown as done.
     if ($Kind -eq 'Run' -and $T.Task -eq 'Import' -and $T.Preview) {
         $first = $chain.Steps[0]
@@ -991,6 +1239,7 @@ function Start-TtgNextStep {
     $chain = $T.Chain
     $next = -1
     for ($i = 0; $i -lt $chain.Steps.Count; $i++) { if ($chain.Steps[$i].Status -eq 'Pending') { $next = $i; break } }
+    if ($chain.Paused) { Update-TtgChainUi; return }
     if ($next -lt 0 -or $chain.Stopping) { Complete-TtgChain; return }
     $chain.Index = $next
     $s = $chain.Steps[$next]
@@ -999,7 +1248,7 @@ function Start-TtgNextStep {
     if ($chain.Kind -eq 'Run') { $chain.Selected = $next }
     $logPath = Join-Path $T.LogFolder ('TeamsTransfer_{0}.log' -f (Get-Date).ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture))
     $s.LogState = @{ LogPath = $logPath; LogOffset = $(if (Test-Path -LiteralPath $logPath) { (Get-Item -LiteralPath $logPath).Length } else { 0L }) }
-    $job = @{ Mode = $s.Mode; Params = $s.Params; Apply = $s.Apply; StopFile = $chain.StopFile; PackageRoot = $T.PackageRoot; StoreRoot = $T.StoreRoot; OutRoot = $T.OutRoot; LogFolder = $T.LogFolder
+    $job = @{ Mode = $s.Mode; Params = $s.Params; Apply = $s.Apply; KeepAwake = [bool]$chain.KeepAwake; StopFile = $chain.StopFile; PackageRoot = $T.PackageRoot; StoreRoot = $T.StoreRoot; OutRoot = $T.OutRoot; LogFolder = $T.LogFolder
         ConfigPath = $T.ConfigPath; IntervalSeconds = 1; Demo = $T.Demo; Support = $T.Support; World = $T.World }
     Update-TtgChainUi
     $jobsFile = Join-Path $T.PackageRoot 'TeamsTransfer.Gui.Jobs.ps1'
@@ -1053,6 +1302,7 @@ function Complete-TtgChain {
     $codes = @($chain.Steps | Where-Object { $_.Result -and $_.Status -ne 'Waiting' } | ForEach-Object { [int]$_.Result.ExitCode })
     $chain.Exit = if ($codes -contains 1) { 1 } elseif ($codes -contains 3) { 3 } elseif ($codes -contains 2 -or $chain.Stopping) { 2 } else { 0 }
     $T.StoreVersion = [int]$T.StoreVersion + 1
+    Update-TtgTaskbarProgress -State $(if ($chain.Exit -eq 1) { 'Error' } else { 'None' }) -Fraction 0
     if ($chain.Kind -eq 'Preview') { Complete-TtgPreview } else { $T.LastChain = $chain; Update-TtgChainUi }
     Update-TtgBottomBar
     if ($T.OnChainDone) { try { & $T.OnChainDone } catch { Add-TtgError $_ } }
@@ -1068,8 +1318,31 @@ function Stop-TtgChain {
     $chain = $T.Chain
     if ($null -eq $chain -or $chain.Done) { return }
     $chain.Stopping = $true
+    $chain.Paused = $false
     try { Set-Content -LiteralPath $chain.StopFile -Value 'stop' } catch { Add-TtgError $_ }
+    Update-TtgChainUi
     Update-TtgBottomBar
+}
+
+function Toggle-TtgChainPause {
+    $T = $script:Ttg
+    $chain = $T.Chain
+    if ($null -eq $chain -or $chain.Done -or $chain.Stopping) { return }
+    $chain.Paused = -not $chain.Paused
+    if (-not $chain.Paused) {
+        $hasRunning = @($chain.Steps | Where-Object { $_.Status -eq 'Running' }).Count -gt 0
+        if (-not $hasRunning) { Start-TtgNextStep }
+    }
+    Update-TtgChainUi
+}
+
+function Force-TtgStopChain {
+    $T = $script:Ttg
+    $chain = $T.Chain
+    if ($null -eq $chain -or $chain.Done) { return }
+    $chain.Stopping = $true
+    foreach ($task in @($T.Tasks)) { try { $task.Ps.Stop() } catch { } }
+    Complete-TtgChain
 }
 #endregion
 
@@ -1093,9 +1366,24 @@ function Show-TtgVerifyStep {
     $tenant = [string]$T.Config.Target.TenantId
     $root.FindName('ApplyToggle').Content = "Apply: write to tenant $tenant"
     $root.FindName('ApplyText').Text = 'Creates the ghost accounts, copies the files and imports the messages into this tenant. You will be asked to confirm. An imported conversation cannot be rolled back.'
-    $root.FindName('CommandText').Text = Get-TtgShown (((Get-TtgChainSteps -Kind $(if ($writes) { 'Preview' } else { 'Run' })) | ForEach-Object { ConvertTo-TtgCommandLine -Mode $_.Mode -Params $_.Params -StoreRoot $T.StoreRoot -Apply $false }) -join "`n")
+    Update-TtgVerifyCommand
     $root.FindName('PreviewProgress').Visibility = if ($T.Chain -and $T.Chain.Kind -eq 'Preview' -and -not $T.Chain.Done) { 'Visible' } else { 'Collapsed' }
     Update-TtgVerifyKpis
+}
+
+function Update-TtgVerifyCommand {
+    $T = $script:Ttg
+    if ($null -eq $T.Pages.Verify) { return }
+    $root = $T.Pages.Verify.Root
+    $writes = ($T.Task -eq 'Import')
+    $applyChecked = $writes -and [bool]$root.FindName('ApplyToggle').IsChecked
+    $keepAwake = [bool]$root.FindName('KeepAwakeToggle').IsChecked
+    $kind = if ($writes -and -not $applyChecked) { 'Preview' } else { 'Run' }
+    $lines = foreach ($st in (Get-TtgChainSteps -Kind $kind)) {
+        $useApply = $applyChecked -and ($st.Mode -in 'Ghosts', 'CopyFiles', 'Import')
+        ConvertTo-TtgCommandLine -Mode $st.Mode -Params $st.Params -StoreRoot $T.StoreRoot -Apply $useApply -KeepAwake $keepAwake
+    }
+    $root.FindName('CommandText').Text = Get-TtgShown ($lines -join "`n")
 }
 
 function Update-TtgVerifyKpis {
@@ -1235,15 +1523,37 @@ function Update-TtgChainUi {
         if ($s.Status -in 'Done', 'Failed', 'Incomplete', 'Blocked', 'Mismatch', 'NotRun', 'Waiting') { $done += 1 } elseif ($s.Status -eq 'Running') { $done += [Math]::Min(0.95, $s.Progress / 100) }
     }
     $total = [Math]::Max(1, @($chain.Steps).Count)
-    $root.FindName('RunProgress').Value = [Math]::Min(100, 100 * $done / $total)
+    $pct = [Math]::Min(100, 100 * $done / $total)
+    $root.FindName('RunProgress').Value = $pct
     $elapsed = if ($chain.Done) { ($chain.Finished - $chain.Started).TotalSeconds } else { ([DateTime]::UtcNow - $chain.Started).TotalSeconds }
     $root.FindName('RunCount').Text = "$total step(s) $([char]0x00B7) $(Format-TmtDuration $elapsed)"
+    $etaBox = $root.FindName('RunEta')
+    if ($etaBox) {
+        if (-not $chain.Done -and $pct -ge 5 -and $pct -lt 99 -and $elapsed -ge 5) {
+            $rem = $elapsed * (100 - $pct) / $pct
+            $etaBox.Text = "ETA ~$(Format-TmtDuration $rem)"
+        } else { $etaBox.Text = '' }
+    }
+    if (-not $chain.Done) {
+        if ($chain.Paused) { Update-TtgTaskbarProgress -State 'Paused' -Fraction ($pct / 100.0) }
+        elseif ($pct -gt 0) { Update-TtgTaskbarProgress -State 'Normal' -Fraction ($pct / 100.0) }
+        else { Update-TtgTaskbarProgress -State 'Indeterminate' -Fraction 0 }
+    }
+    $pauseBtn = $root.FindName('RunPauseButton')
+    if ($pauseBtn) {
+        $pauseBtn.Visibility = if (-not $chain.Done -and -not $chain.Stopping) { 'Visible' } else { 'Collapsed' }
+        $pauseBtn.Content = if ($chain.Paused) { 'Resume' } else { 'Pause' }
+    }
+    $contBtn = $root.FindName('RunContinueButton')
+    if ($contBtn) { $contBtn.Visibility = if ($chain.Done -and $chain.Exit -eq 2) { 'Visible' } else { 'Collapsed' } }
+    $forceBtn = $root.FindName('RunForceStopButton')
+    if ($forceBtn) { $forceBtn.Visibility = if (-not $chain.Done -and $chain.Stopping) { 'Visible' } else { 'Collapsed' } }
     $info = Get-TtgTaskInfo $chain.Task
     $root.FindName('RunTitle').Text = "$($info.Name)$(if ($chain.Lot) { " $([char]0x00B7) lot $($chain.Lot)" })"
     $tenant = switch ((Get-TtgModeNeedsForTask $chain.Task)) { 'Source' { [string]$T.Config.Source.TenantId } 'Target' { [string]$T.Config.Target.TenantId } default { 'local store' } }
     $root.FindName('RunSub').Text = Get-TtgShown "$(if ($chain.Apply) { 'Apply' } else { 'Run' }) $([char]0x00B7) $tenant $([char]0x00B7) started $($chain.Started.ToLocalTime().ToString('HH:mm')) on $env:COMPUTERNAME"
     $pill = $root.FindName('RunPill'); $pt = $root.FindName('RunPillText')
-    if (-not $chain.Done) { $pt.Text = if ($chain.Stopping) { 'Stopping' } else { 'Running' }; Set-TtgPill $pill $pt 'Brand' }
+    if (-not $chain.Done) { $pt.Text = if ($chain.Stopping) { 'Stopping' } elseif ($chain.Paused) { 'Paused' } else { 'Running' }; Set-TtgPill $pill $pt $(if ($chain.Paused) { 'Warn' } else { 'Brand' }) }
     else { $pt.Text = switch ($chain.Exit) { 0 { 'Done' } 1 { 'Failed' } 2 { 'Stopped' } default { 'Check' } }; Set-TtgPill $pill $pt $(switch ($chain.Exit) { 0 { 'Ok' } 1 { 'Fail' } default { 'Warn' } }) }
     if (-not $T.Run.UserSelected -and $list.Items.Count) { $T.Suppress = $true; try { $list.SelectedIndex = [Math]::Max(0, [Math]::Min($chain.Selected, $list.Items.Count - 1)) } finally { $T.Suppress = $false } }
     Update-TtgRunDetail
@@ -1303,6 +1613,11 @@ function New-TtgRunPanel {
     Add-TtgHandler ($root.FindName('StepsList')) 'SelectionChanged' { param($s, $e) $t = Get-TtgState; if ($t.Suppress) { return }; if ($s.IsKeyboardFocusWithin -or $s.IsMouseOver) { $t.Run.UserSelected = $true }; Update-TtgRunDetail }
     Add-TtgHandler ($root.FindName('ReportOpen')) 'Click' { Open-TtgPath ((Get-TtgState).Run.ReportPath) }
     Add-TtgHandler ($root.FindName('ReportCopy')) 'Click' { $p = (Get-TtgState).Run.ReportPath; if ($p) { [System.Windows.Clipboard]::SetText($p); Set-TtgStatus 'Path copied' } }
+    Add-TtgHandler ($root.FindName('RunPauseButton')) 'Click' { Toggle-TtgChainPause }
+    Add-TtgHandler ($root.FindName('RunContinueButton')) 'Click' { Start-TtgRunChain @(Get-TtgChainSteps -Kind 'Run') }
+    Add-TtgHandler ($root.FindName('RunForceStopButton')) 'Click' {
+        if (Confirm-TtgAction -Title 'Force stop' -Message 'Force-stopping interrupts the current request immediately. The local store stays consistent and you can run again to resume.' -Warning -ConfirmText 'Force stop') { Force-TtgStopChain }
+    }
 }
 #endregion
 
@@ -1324,7 +1639,7 @@ function Show-TtgNextStep {
         $show = @($chain.Steps | Where-Object { $_.Result -and $_.Mode -in 'Export', 'Import', 'Verify', 'Assess' } | Select-Object -Last 1)
         if ($show) { foreach ($kv in ($show[0].Result.Counts.GetEnumerator() | Select-Object -First 6)) { Add-TtgKpi $kp ([string]$kv.Key) ([string]$kv.Value) } }
         $fail = @($chain.Steps | Where-Object { $_.Result -and $_.Result.Failure } | Select-Object -First 1)
-        if ($fail) { $root.FindName('NextFailure').Text = Get-TtgShown ([string]$fail[0].Result.Failure) }
+        if ($fail) { $root.FindName('NextFailure').Text = Get-TtgShown (ConvertTo-TtgFriendlyMessage ([string]$fail[0].Result.Failure)) }
     }
     $lot = if ($chain) { [string]$chain.Lot } else { '' }
     $advice = ''; $buttons = @()
@@ -1338,8 +1653,8 @@ function Show-TtgNextStep {
     $root.FindName('NextAdvice').Text = $advice
     $nb = $root.FindName('NextButtons'); $nb.Children.Clear()
     foreach ($b in $buttons) {
-        $btn = [Wpf.Ui.Controls.Button]::new(); $btn.Content = $b.Text; $btn.Tag = $b; $btn.Margin = [System.Windows.Thickness]::new(0, 0, 8, 0); $btn.Padding = [System.Windows.Thickness]::new(16, 8, 16, 8)
-        if ($b -eq $buttons[0]) { $btn.Appearance = [Wpf.Ui.Controls.ControlAppearance]::Primary }
+        $btn = [System.Windows.Controls.Button]::new(); $btn.Content = $b.Text; $btn.Tag = $b; $btn.Margin = [System.Windows.Thickness]::new(0, 0, 8, 0); $btn.Padding = [System.Windows.Thickness]::new(16, 8, 16, 8)
+        if ($b -eq $buttons[0]) { $btn.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, 'TtPrimaryButton') }
         Add-TtgHandler $btn 'Click' { param($s, $e) Switch-TtgTask -Spec $s.Tag }
         [void]$nb.Children.Add($btn)
     }
@@ -1348,13 +1663,13 @@ function Show-TtgNextStep {
         foreach ($s in $chain.Steps) {
             $params = @{}; foreach ($k in $s.Params.Keys) { $params[$k] = $s.Params[$k] }
             if ($lot -and $s.Mode -in 'Ghosts', 'CopyFiles', 'Import', 'Verify', 'Report') { $params.Lot = $lot }
-            $line = ConvertTo-TtgCommandLine -Mode $s.Mode -Params $params -StoreRoot $T.StoreRoot -Apply ([bool]$s.Apply)
+            $line = ConvertTo-TtgCommandLine -Mode $s.Mode -Params $params -StoreRoot $T.StoreRoot -Apply ([bool]$s.Apply) -KeepAwake ([bool]$chain.KeepAwake)
             $g = [System.Windows.Controls.Grid]::new(); $g.Margin = [System.Windows.Thickness]::new(0, 3, 0, 3)
             $c0 = [System.Windows.Controls.ColumnDefinition]::new(); $c0.Width = [System.Windows.GridLength]::new(1, 'Star'); $c1 = [System.Windows.Controls.ColumnDefinition]::new(); $c1.Width = [System.Windows.GridLength]::Auto; $g.ColumnDefinitions.Add($c0); $g.ColumnDefinitions.Add($c1)
             $tb = [System.Windows.Controls.TextBlock]::new(); $tb.Text = Get-TtgShown $line; $tb.FontFamily = [System.Windows.Media.FontFamily]::new('Consolas'); $tb.FontSize = 12; $tb.TextWrapping = 'Wrap'; $tb.VerticalAlignment = 'Center'; Set-TtgRef $tb Foreground 'TextFillColorPrimaryBrush'
-            $cb = [Wpf.Ui.Controls.Button]::new(); $cb.Content = 'Copy'; $cb.Tag = (Get-TtgShown $line); $cb.Margin = [System.Windows.Thickness]::new(10, 0, 0, 0); [System.Windows.Controls.Grid]::SetColumn($cb, 1)
+            $cb = [System.Windows.Controls.Button]::new(); $cb.Content = 'Copy'; $cb.Padding = [System.Windows.Thickness]::new(12, 4, 12, 4); $cb.Tag = (Get-TtgShown $line); $cb.Margin = [System.Windows.Thickness]::new(10, 0, 0, 0); [System.Windows.Controls.Grid]::SetColumn($cb, 1)
             [System.Windows.Automation.AutomationProperties]::SetName($cb, "Copy the command of $($s.Title)")
-            Add-TtgHandler $cb 'Click' { param($s2, $e) [System.Windows.Clipboard]::SetText([string]$s2.Tag); Set-TtgStatus 'Command copied' }
+            Add-TtgHandler $cb 'Click' { param($s2, $e) [System.Windows.Clipboard]::SetText([string]$s2.Tag); $s2.Content = 'Copied'; Set-TtgStatus 'Command copied' }
             [void]$g.Children.Add($tb); [void]$g.Children.Add($cb); [void]$cm.Children.Add($g)
         }
     } else { $t1 = [System.Windows.Controls.TextBlock]::new(); $t1.Text = 'The viewer runs no command.'; Set-TtgRef $t1 Foreground 'TextFillColorSecondaryBrush'; [void]$cm.Children.Add($t1) }
@@ -1363,16 +1678,23 @@ function Show-TtgNextStep {
     if ($task -eq 'Browse' -and $T.Explorer.ArchiveRoot) { $folders = @([string]$T.Explorer.ArchiveRoot) }
     foreach ($fo in $folders) {
         if (-not (Test-Path -LiteralPath $fo)) { continue }
-        $b = [Wpf.Ui.Controls.Button]::new(); $b.Content = "Open $(Split-Path -Leaf $fo)"; $b.Tag = $fo; $b.Margin = [System.Windows.Thickness]::new(0, 0, 8, 6)
+        $b = [System.Windows.Controls.Button]::new(); $b.Content = "Open $(Split-Path -Leaf $fo)"; $b.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5); $b.Tag = $fo; $b.Margin = [System.Windows.Thickness]::new(0, 0, 8, 6)
         Add-TtgHandler $b 'Click' { param($s, $e) Open-TtgPath ([string]$s.Tag) }
         [void]$lk.Children.Add($b)
         foreach ($h in @(Get-ChildItem -LiteralPath $fo -Filter *.html -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'TeamsTransfer_*' -or $_.Name -like 'TeamsTransfer_Lot*' } | Select-Object -First 3)) {
-            $hb = [Wpf.Ui.Controls.Button]::new(); $hb.Content = "Open $($h.Name)"; $hb.Tag = $h.FullName; $hb.Margin = [System.Windows.Thickness]::new(0, 0, 8, 6)
+            $hb = [System.Windows.Controls.Button]::new(); $hb.Content = "Open $($h.Name)"; $hb.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5); $hb.Tag = $h.FullName; $hb.Margin = [System.Windows.Thickness]::new(0, 0, 8, 6)
             Add-TtgHandler $hb 'Click' { param($s, $e) Open-TtgPath ([string]$s.Tag) }
             [void]$lk.Children.Add($hb)
         }
     }
-    if (-not $lk.Children.Count) { $t1 = [System.Windows.Controls.TextBlock]::new(); $t1.Text = 'No report was written by this task.'; Set-TtgRef $t1 Foreground 'TextFillColorSecondaryBrush'; [void]$lk.Children.Add($t1) }
+    if ($T.LogFolder -and (Test-Path -LiteralPath $T.LogFolder)) {
+        $lb = [System.Windows.Controls.Button]::new(); $lb.Content = 'Open the log folder'; $lb.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5); $lb.Margin = [System.Windows.Thickness]::new(0, 0, 8, 6)
+        Add-TtgHandler $lb 'Click' { Open-TtgPath ((Get-TtgState).LogFolder) }
+        [void]$lk.Children.Add($lb)
+    }
+    $ab = [System.Windows.Controls.Button]::new(); $ab.Content = 'All jobs'; $ab.Padding = [System.Windows.Thickness]::new(12, 5, 12, 5); $ab.Margin = [System.Windows.Thickness]::new(0, 0, 8, 6)
+    Add-TtgHandler $ab 'Click' { Open-TtgJobOverview }
+    [void]$lk.Children.Add($ab)
 }
 
 function Switch-TtgTask {
@@ -1403,11 +1725,12 @@ function Update-TtgStepper {
     foreach ($child in $T.Ui.StepperHost.Children) {
         if ($child.Tag -isnot [int]) { continue }
         $cur = ([int]$child.Tag -eq $T.Step)
-        $child.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, $(if ($cur) { 'TmtAccentSoft' } else { 'CardBackgroundFillColorDefaultBrush' }))
-        $badge = $child.Child.Children[0]
+        $child.SetResourceReference([System.Windows.Controls.Control]::BackgroundProperty, $(if ($cur) { 'TmtAccentSoft' } else { 'CardBackgroundFillColorDefaultBrush' }))
+        $sp = $child.Content
+        $badge = $sp.Children[0]
         $badge.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, $(if ($cur) { 'TmtBrand' } else { 'TmtTrack' }))
         $badge.Child.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $(if ($cur) { 'TmtOnBrand' } else { 'TextFillColorSecondaryBrush' }))
-        $lab = $child.Child.Children[1]
+        $lab = $sp.Children[1]
         $lab.FontWeight = if ($cur) { [System.Windows.FontWeights]::SemiBold } else { [System.Windows.FontWeights]::Normal }
         $lab.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $(if ($cur) { 'TextFillColorPrimaryBrush' } else { 'TextFillColorSecondaryBrush' }))
     }
@@ -1473,7 +1796,12 @@ function Select-TtgStep {
     $T.Ui.StepHost.Content = $panel
     switch ($Number) {
         1 { Update-TtgSetup }
-        2 { foreach ($f in $T.Form[$T.Task].Scopes[$T.Scope[$T.Task]].Values) { if ($f.Type -eq 'lot') { Update-TtgLotItems $f.Control } }; Update-TtgTaskText }
+        2 {
+            foreach ($f in $T.Form[$T.Task].Scopes[$T.Scope[$T.Task]].Values) { if ($f.Type -eq 'lot') { Update-TtgLotItems $f.Control } }
+            Update-TtgJobsPanel
+            Update-TtgLotActions
+            Update-TtgTaskText
+        }
         3 { $T.Snapshot = Get-TtgStoreSnapshot; Show-TtgVerifyStep }
         4 { if ($T.Task -eq 'Browse') { Show-TtgExplorer } }
         5 { Show-TtgNextStep }
@@ -1506,7 +1834,6 @@ function Invoke-TtgPrimary {
 
 function Start-TtgRunChain {
     param([object[]]$Steps)
-    $T = $script:Ttg
     Start-TtgChain -Kind 'Run' -Steps $Steps -Title 'Run'
     Initialize-TtgRunStep
     Select-TtgStep 4
@@ -1522,31 +1849,51 @@ function Invoke-TtgBack {
 function New-TtgShell {
     $T = $script:Ttg
     $window = Read-TtgXaml 'MainWindow.xaml'
-    if ($window -isnot [Wpf.Ui.Controls.FluentWindow]) { throw 'The main window must be a WPF-UI FluentWindow.' }
+    if ($window -isnot [System.Windows.Window]) { throw 'The main window must be a WPF Window.' }
     $T.Window = $window
-    foreach ($n in 'StepperHost', 'ContextText', 'StepHost', 'BackButton', 'PrimaryButton', 'SecondaryButton', 'BottomText', 'DemoBadge', 'VersionText', 'TtTitleBar', 'ThemeSystem', 'ThemeLight', 'ThemeDark') { $T.Ui[$n] = $window.FindName($n) }
-    $T.Ui.StatusText = [System.Windows.Controls.TextBlock]::new()
+    foreach ($n in 'StepperHost', 'ContextText', 'StepHost', 'BackButton', 'PrimaryButton', 'SecondaryButton', 'BottomText', 'StatusText', 'DemoBadge', 'VersionText', 'ThemeSystem', 'ThemeLight', 'ThemeDark', 'AllJobsButton', 'HelpGuide', 'HelpRelease', 'ModalOverlay', 'ModalTitle', 'ModalBody', 'ModalExtra', 'ModalCancel', 'ModalConfirm') {
+        $T.Ui[$n] = $window.FindName($n)
+    }
     $T.WindowTitle = if ($T.Demo) { 'Teams Transfer Console - DEMO' } else { 'Teams Transfer Console' }
-    $window.Title = $T.WindowTitle; $T.Ui.TtTitleBar.Title = $T.WindowTitle
+    $window.Title = $T.WindowTitle
     $ver = (Import-PowerShellDataFile -LiteralPath (Join-Path $T.PackageRoot 'TeamsTransfer.psd1')).ModuleVersion
     $T.Ui.VersionText.Text = "v$ver $([char]0x00B7) Nicolas Fabert"
     if ($T.Demo) { $T.Ui.DemoBadge.Visibility = 'Visible' }
     $names = Get-TtgStepNames
     for ($i = 1; $i -le 5; $i++) {
-        $b = [System.Windows.Controls.Border]::new(); $b.Tag = $i; $b.CornerRadius = [System.Windows.CornerRadius]::new(18); $b.Padding = [System.Windows.Thickness]::new(8, 4, 14, 4); $b.Cursor = [System.Windows.Input.Cursors]::Hand
+        $b = [System.Windows.Controls.Button]::new(); $b.Tag = $i
+        $b.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, 'TtStepButton')
         $sp = [System.Windows.Controls.StackPanel]::new(); $sp.Orientation = 'Horizontal'
         $badge = [System.Windows.Controls.Border]::new(); $badge.Width = 24; $badge.Height = 24; $badge.CornerRadius = [System.Windows.CornerRadius]::new(12); $badge.Margin = [System.Windows.Thickness]::new(0, 0, 8, 0)
         $nt = [System.Windows.Controls.TextBlock]::new(); $nt.Text = [string]$i; $nt.FontSize = 11; $nt.FontWeight = [System.Windows.FontWeights]::SemiBold; $nt.HorizontalAlignment = 'Center'; $nt.VerticalAlignment = 'Center'; $badge.Child = $nt
         $lb = [System.Windows.Controls.TextBlock]::new(); $lb.Text = $names[$i - 1]; $lb.VerticalAlignment = 'Center'
-        [void]$sp.Children.Add($badge); [void]$sp.Children.Add($lb); $b.Child = $sp
+        [void]$sp.Children.Add($badge); [void]$sp.Children.Add($lb); $b.Content = $sp
         [System.Windows.Automation.AutomationProperties]::SetName($b, "Step $i $($names[$i - 1])")
-        Add-TtgHandler $b 'MouseLeftButtonUp' { param($s, $e) $t = Get-TtgState; $n = [int]$s.Tag; if ($t.Chain -and -not $t.Chain.Done) { return }; if ($n -in 1, 2 -or ($n -eq 3 -and $t.Task -and $n -le $t.Step)) { Select-TtgStep $n } }
+        Add-TtgHandler $b 'Click' { param($s, $e) $t = Get-TtgState; $n = [int]$s.Tag; if ($t.Chain -and -not $t.Chain.Done) { return }; if ($n -in 1, 2 -or ($n -eq 3 -and $t.Task -and $n -le $t.Step)) { Select-TtgStep $n } }
         [void]$T.Ui.StepperHost.Children.Add($b)
         if ($i -lt 5) { $ch = [System.Windows.Controls.TextBlock]::new(); $ch.Text = [string][char]0x203A; $ch.FontSize = 16; $ch.VerticalAlignment = 'Center'; $ch.Margin = [System.Windows.Thickness]::new(4, 0, 4, 0); Set-TtgRef $ch Foreground 'TextFillColorSecondaryBrush'; [void]$T.Ui.StepperHost.Children.Add($ch) }
     }
     Add-TtgHandler $T.Ui.PrimaryButton 'Click' { Invoke-TtgPrimary }
     Add-TtgHandler $T.Ui.BackButton 'Click' { Invoke-TtgBack }
     Add-TtgHandler $T.Ui.SecondaryButton 'Click' { Stop-TtgChain }
+    Add-TtgHandler $T.Ui.AllJobsButton 'Click' { Open-TtgJobOverview }
+    Add-TtgHandler $T.Ui.HelpGuide 'Click' {
+        $t = Get-TtgState
+        $g = Join-Path $t.PackageRoot 'docs\TeamsTransfer-UserGuide.html'
+        if (-not (Test-Path -LiteralPath $g)) { $g = Join-Path $t.PackageRoot 'docs\TeamsTransfer-UserGuide.md' }
+        if (Test-Path -LiteralPath $g) { Open-TtgPath $g } else { Open-TtgPath 'https://github.com/Nico77600/TeamsTransfer' }
+    }
+    Add-TtgHandler $T.Ui.HelpRelease 'Click' { Open-TtgPath 'https://github.com/Nico77600/TeamsTransfer/releases/latest' }
+    Add-TtgHandler $T.Ui.ModalConfirm 'Click' { Close-TtgModal -Result $true }
+    Add-TtgHandler $T.Ui.ModalCancel 'Click' { Close-TtgModal -Result $false }
+    Add-TtgHandler $window 'PreviewKeyDown' {
+        param($s, $e)
+        $t = Get-TtgState
+        if ($t.ModalState) {
+            if ($e.Key -eq [System.Windows.Input.Key]::Escape) { Close-TtgModal -Result $false; $e.Handled = $true }
+            elseif ($e.Key -eq [System.Windows.Input.Key]::Return) { Close-TtgModal -Result $true; $e.Handled = $true }
+        }
+    }
     foreach ($n in 'System', 'Light', 'Dark') {
         $rb = $T.Ui["Theme$n"]; $rb.Tag = $n
         Add-TtgHandler $rb 'Click' { param($s, $e) [void](Set-TtgTheme -Requested ([string]$s.Tag)); Save-TtgSettings; foreach ($side in 'Source', 'Target') { Show-TtgRoles -Side $side } }
@@ -1560,7 +1907,14 @@ function Initialize-TtgSteps {
     Initialize-TtgTaskForms
     New-TtgTaskPanel
     $T.Pages.Verify = @{ Root = (Read-TtgXaml 'Step.Verify.xaml') }
-    Add-TtgHandler ($T.Pages.Verify.Root.FindName('ApplyToggle')) 'Click' { Update-TtgBottomBar }
+    Add-TtgHandler ($T.Pages.Verify.Root.FindName('ApplyToggle')) 'Click' { Update-TtgVerifyCommand; Update-TtgBottomBar }
+    Add-TtgHandler ($T.Pages.Verify.Root.FindName('KeepAwakeToggle')) 'Click' { Update-TtgVerifyCommand }
+    Add-TtgHandler ($T.Pages.Verify.Root.FindName('ChecksRefresh')) 'Click' { $t = Get-TtgState; $t.Snapshot = Get-TtgStoreSnapshot; [void](Show-TtgChecks); Update-TtgVerifyKpis; Update-TtgBottomBar; Set-TtgStatus 'Checks refreshed' }
+    Add-TtgHandler ($T.Pages.Verify.Root.FindName('CommandCopy')) 'Click' {
+        param($s, $e)
+        $txt = [string]((Get-TtgState).Pages.Verify.Root.FindName('CommandText').Text)
+        if ($txt) { [System.Windows.Clipboard]::SetText($txt); $s.Content = 'Copied'; Set-TtgStatus 'Command copied' }
+    }
     New-TtgRunPanel
     $T.Pages.Next = @{ Root = (Read-TtgXaml 'Step.Next.xaml') }
     New-TtgExplorerPage -Entry @{ Key = 'Explorer'; Title = 'Explorer' }
@@ -1572,8 +1926,8 @@ function Initialize-TtgSteps {
 # SIG # Begin signature block
 # MIImKQYJKoZIhvcNAQcCoIImGjCCJhYCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCT+krprbw4xhSf
-# msyPLAGoZc0x45AJ7HgcXX7zA/7U6qCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBTUljnfKFt/ZnY
+# IQ8fw8v+LZ4/w/yXovsI4TWJeBDIZ6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -1650,23 +2004,23 @@ function Initialize-TtgSteps {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCA8kohd0wbz
-# YBLVwpm9xU8HSpSRSr3/py0TtnGLxzVMdjANBgkqhkiG9w0BAQEFAASCAgBoU7E1
-# nhUmK3nbp+Crd0nFLAsdYwPjAS5g2gkY7pOHL358vYw9LvC/E2nd+CA9U7dqT9Sy
-# 1j64EiJKM4xG0+vuX8if7Nn3Xv1qN/HLXebElBhCXLlLBhYoc5CBIdZ7iAybE+rw
-# PsZwusX2qoJMvCe2Bq9huHPwRrhkrnZN9JHkUDUB9Wxavnu/UcxhjEMCahvWx+j5
-# y42HbX+eJMVXUaP+zBzIXvVA8os8B5LH03TbTqTrkldgpHFZx7fdPBQ4puGGYaRj
-# VVD+HN72xzU64nu0WTBSctVqBV1fFQy269gG36Or4STvRQre9eseazsJ147D9ISj
-# I9LqX9KVQoDUiSUqxWeQjltYfzuA/hnBA5nJtBpBb552rX5PXFEPo5OGeC7QxjEH
-# YxgDSCvl+qtmMXIupvR5V9HxR5lyzcO/XbBCtey8FpW8aiKVvU5BchTNlh3iZeQ6
-# sxVHHHeqAJXMij8vSZMTy52ojGWAu3camJNhYnvwredMghc5+G3eKKgW86htsIFs
-# l6X4fV1ffl57Z2UXaF/AcSNvVhxYEdfWz9wa8XPoJPR6e9hoc3JhaXhZmGYjCKQI
-# iEpPGTvj2Tvq5pEPZJTIWJFVD9RQd3ow4Jx9L8MzfyiqZBrxsMJRJwcsycSq9QnK
-# kXnmsaIT+ihbqNTebgMalzrfh/Lbrgg+uD+xqaGCFM0wghTJBgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCD/1B5kAVIH
+# /wvFzeMgBLgAb2uvehm9+oOjDIm9suxdljANBgkqhkiG9w0BAQEFAASCAgCJ4pxQ
+# B8k5Uxn6Zw0AblkBN1Xp3ROCDQu5LkbTnjaoOXu4q0PmsFImRaajar5jajdp9bLa
+# nNpWV8IvkkmiihjCXTZ8tmFIqowq/cTE/gCiTGV3y2xK1pkpR4nhUeW5IJJe2H37
+# 4H5jVDDZkHYRFjDvsXCaB4jZOhb6YDT+93chPJSFhTElv5h+xCMLxj57xzayg+1K
+# HFBFp4fnNSHdfhOhXtghpaPM01xqtjx3S/v2TFi6/ggNE6qFkaH4oF2ZoVg9nq6q
+# I0dp5tdDv3bzApGQpXBGr+wdQm4VKl/iQ1eP++gIwkDR4G2Fpna1MT+UawK/26Lg
+# Z0MXVz3KYbl3R8aHQyzgh730CceSbRIjaeYWF9ncwtV5/WmpcyoiLRxBwt9ZA0Kg
+# CUA+z4gq990eCEah+JYzqcQCCabxZeIDG3/Cz0jZnNOkKnnWQvTRNPScfJQbho6P
+# rhRpDRyTxdbb/F/13fD3wmkE+ZRiYuVdRHUJZrkvrMreiDGvGlS68bPJnpQdcf8U
+# cQjjIM5m1gGXRLgRgonjtcPRUoeRrkXqbNkXXEKPwrS1j3KOqfNVEPdEoC+vBkEu
+# d9UFm18iNc6fao9EiVLpzbSzNhHmecj0X1qEHFIi3Kxf3U3aFEJlhCivNZUa9Vfx
+# C5O2RQ8E26GFhWQD13h6bYNxGLOhgZ1yF/CyNqGCFM0wghTJBgorBgEEAYI3AwMB
 # MYIUuTCCFLUGCSqGSIb3DQEHAqCCFKYwghSiAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIPoyZuk7SrcJw5E1fTsEdwxDqGe5qTZi1v+gpRY2lvsSAggiQWXHJaRl
-# 7RgPMjAyNjExMTIxNzI1MDRaMAMCAQECEHFqRu45OQheo6pQVeNcTKGgghGnMIIE
+# BAIBBQAEIIdUQ7WHRaWe5cwb9Nl/Rve/14QMkyF7oerAMIf5xLdiAghKDQqh5ZFx
+# TBgPMjAyNjEyMDIxMDI1NDlaMAMCAQECEGM0RkYnNGSwIKyVyBinudigghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -1765,13 +2119,13 @@ function Initialize-TtgSteps {
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjUwNFowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEICt0
-# AdzOIL09KmJAfWKhhskW1O8xO6gfy+F6NXTtXEHEMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjU0OVowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIJY6
+# B92dIruZXnwEkuvcTZ2YvePSR2z8CClX1HdgRTclMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERjBEAiBTyMipyznBi9QNJINe3nOEs+2NXgWRDPC9RBOmLkVLOQIgX2Je
-# gsXqdJc2MV2dnLno/SHp/CrK1BQWbfOtcqnty9Q=
+# zj0EAwIERjBEAiBmGfPf4ivEmDtPqU/p0HOPOYGq+HyS/qTMWbOO8cBLggIgHIt8
+# AdZ/EQDXlesuWcsFPMAZQNnJJdrP1XTOrrTZYf0=
 # SIG # End signature block

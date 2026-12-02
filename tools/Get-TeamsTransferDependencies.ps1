@@ -1,8 +1,8 @@
-#Requires -Version 7.4
+#Requires -Version 7.6
 
 <#
 .SYNOPSIS
-    Downloads, verifies and installs the third-party dependencies of Teams Transfer from nuget.org: the console (WebView2, WPF-UI) and the engine (SQLite:
+    Downloads, verifies and installs the third-party dependencies of Teams Transfer from nuget.org: the console Explorer (WebView2) and the engine (SQLite:
     Microsoft.Data.Sqlite.Core, SQLitePCLRaw) with the retained licence texts.
 
 .DESCRIPTION
@@ -49,7 +49,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
 
     This Script is a Personal project.
     It's provided "AS-IS". It's not an official Microsoft product so no support can be expected from Microsoft.
@@ -84,20 +84,6 @@ $Wanted = @(
             @{ Entry = 'runtimes/win-arm64/native/WebView2Loader.dll'; Target = 'lib\gui\runtimes\win-arm64\native\WebView2Loader.dll'; Kind = 'runtime-native' }
             @{ Entry = 'LICENSE.txt'; Target = 'lib\licenses\WebView2\LICENSE.txt'; Kind = 'notice' }
             @{ Entry = 'NOTICE.txt'; Target = 'lib\licenses\WebView2\NOTICE.txt'; Kind = 'notice' }
-        )
-    }
-    @{
-        Id = 'WPF-UI'; Version = '4.1.0'; License = 'MIT with complete embedded-component notices; Segoe font is an OS reference, not a font byte to distribute'
-        Files = @(
-            @{ Entry = 'lib/net8.0-windows7.0/Wpf.Ui.dll'; Target = 'lib\gui\Wpf.Ui.dll'; Kind = 'runtime-managed' }
-            @{ Entry = 'LICENSE.md'; Target = 'lib\licenses\WPF-UI\LICENSE.md'; Kind = 'notice' }
-            @{ Entry = 'ThirdPartyNotices.txt'; Target = 'lib\licenses\WPF-UI\ThirdPartyNotices.txt'; Kind = 'notice' }
-        )
-    }
-    @{
-        Id = 'WPF-UI.Abstractions'; Version = '4.1.0'; License = 'MIT; same LICENSE.md / ThirdPartyNotices as WPF-UI'
-        Files = @(
-            @{ Entry = 'lib/net8.0/Wpf.Ui.Abstractions.dll'; Target = 'lib\gui\Wpf.Ui.Abstractions.dll'; Kind = 'runtime-managed' }
         )
     }
     # Engine: SQLite (the files of lib\sqlite are the original binaries of these packages)
@@ -371,7 +357,7 @@ try {
             schemaVersion = 1
             kind          = 'TeamsTransfer.DependencyLock'
             classification = 'Pin metadata of the third-party dependencies of Teams Transfer: the GUI libraries of the console and the SQLite libraries of the engine, with the retained licence texts. Packages come from nuget.org only; each package is checked against its published SHA-512 and each selected file against the SHA-256 below before it is copied. The licence texts of SQLite are not inside the packages: they are retained from the official sources named in notices, with their SHA-256.'
-            target        = [ordered]@{ framework = 'net8.0-windows'; runtimeIdentifiers = @('win-x64', 'win-arm64'); reviewedFor = @('PowerShell 7.4', 'PowerShell 7.5') }
+            target        = [ordered]@{ framework = 'net10.0-windows'; runtimeIdentifiers = @('win-x64', 'win-arm64'); reviewedFor = @('PowerShell 7.6') }
             acquisition   = [ordered]@{
                 policy  = 'Original official packages only; downloaded into a fresh temporary folder; only the selected entries are read; nothing from a package is executed.'
                 source  = 'https://www.nuget.org/api/v2/package/{id}/{version} (redirect to globalcdn.nuget.org)'
@@ -381,7 +367,7 @@ try {
             notices       = $newNotices.ToArray()
             notes         = @(
                 'The WebView2 runtime itself (Microsoft Edge WebView2) is not redistributed: it is installed with Windows 11 and Microsoft 365, or from https://developer.microsoft.com/microsoft-edge/webview2/.'
-                'WPF-UI embeds only the two MIT FluentSystemIcons fonts; Segoe Fluent Icons is an OS font reference and no Segoe font bytes are distributed.'
+                'The console uses native .NET 10 WPF Fluent theming (PowerShell 7.6+) with no third-party WPF UI library; Segoe Fluent Icons is an OS font reference and no Segoe font bytes are distributed.'
                 'The SQLite libraries of lib\sqlite are the original binaries of the packages above, unchanged (SHA-256 of every file recorded). Microsoft.Data.Sqlite.dll is the lib/net8.0 build of Microsoft.Data.Sqlite.Core; the Microsoft.Data.Sqlite and SQLitePCLRaw.bundle_e_sqlite3 meta packages are pinned for batteries_v2.dll only.'
             )
         }

@@ -17,6 +17,7 @@
     "tests/Hygiene.Tests.ps1",
     "tests/Import.Tests.ps1",
     "tests/Inventory.Tests.ps1",
+    "tests/JobsAndHardening.Tests.ps1",
     "tests/Lots.Tests.ps1",
     "tests/Mapping.Tests.ps1",
     "tests/Plan.Tests.ps1",

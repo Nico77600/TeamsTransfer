@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.4
+﻿#Requires -Version 7.6
 <#
 .SYNOPSIS
     TeamsTransfer - root module: the engine (C# compiled in memory), the configuration, the console and log helpers, and the Tmt* commands.
@@ -9,13 +9,13 @@
       3. Configuration    config\TeamsTransfer.config.psd1 (data, never executed) + config\TeamsTransfer.config.local.psd1 on top
       4. Store            Open-TmtStore, Get-TmtStoreStatus
       5. Dot-sourced      TeamsTransfer.Console.ps1 (banner, steps, log, formats), TeamsTransfer.Export.ps1 (Inventory, Assess, Export, Files),
-                          TeamsTransfer.Archive.ps1 (offline HTML archive)
-    The package integrity check belongs to the entry script (Invoke-TeamsTransfer.ps1), which runs it before this module is loaded.
+                          TeamsTransfer.Archive.ps1 (offline HTML archive), TeamsTransfer.Verify.ps1, TeamsTransfer.Import.ps1, TeamsTransfer.Plan.ps1
+    When PackageIntegrity.psd1 is present, both Invoke-TeamsTransfer.ps1 and this module verify package integrity before loading code.
     Public functions are prefixed Tmt. Operator messages go through the Write-Tmt* helpers (console + log), never through Write-Progress,
     Write-Information or Write-Warning.
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
     History : see CHANGELOG.md
 
     This Script is a Personal project.
@@ -27,6 +27,27 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $script:ToolRoot = $PSScriptRoot
+
+function script:Assert-TmtPackageIntegrity {
+    $verifiedRoot = [AppDomain]::CurrentDomain.GetData('TeamsTransfer.IntegrityVerifiedRoot')
+    if ($verifiedRoot -and [string]::Equals([string]$verifiedRoot, $script:ToolRoot, [StringComparison]::OrdinalIgnoreCase)) { return }
+    $manifestPath = Join-Path $script:ToolRoot 'PackageIntegrity.psd1'
+    $verifierPath = Join-Path $script:ToolRoot 'src\Test-PackageIntegrity.ps1'
+    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath $manifestPath) {
+        if (-not (Microsoft.PowerShell.Management\Test-Path -LiteralPath $verifierPath -PathType Leaf)) {
+            throw 'Package integrity: the verifier src\Test-PackageIntegrity.ps1 is missing.'
+        }
+        $sig = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $verifierPath -ErrorAction Stop
+        $signed = [string]$sig.Status -ceq 'Valid' -and $null -ne $sig.SignerCertificate -and
+            $sig.SignerCertificate.Thumbprint -ceq '0F28E442889F17B5F4D251E8F96E7CC6E2C9C6D6' -and $null -ne $sig.TimeStamperCertificate
+        if (-not $signed) {
+            throw 'Package integrity: unsigned development package. Use Invoke-TeamsTransfer.ps1 -DevelopmentMode on a development package, or install a signed release.'
+        }
+        [void](& $verifierPath -Root $script:ToolRoot -Distribution)
+        [AppDomain]::CurrentDomain.SetData('TeamsTransfer.IntegrityVerifiedRoot', $script:ToolRoot)
+    }
+}
+Assert-TmtPackageIntegrity
 
 #region 1. Engine sources ----------------------------------------------------------------------
 # Order matters only for readability; all files are compiled in one unit.
@@ -57,6 +78,8 @@ $script:EngineFiles = @(
     'Engine.Ghosts.cs'
     'Engine.FileCopy.cs'
     'Engine.Verify.cs'
+    # --- Structured job events and keep-awake ---
+    'Engine.Events.cs'
 )
 #endregion
 
@@ -134,21 +157,38 @@ function Initialize-TmtEngine {
 function script:Get-TmtDefaultConfiguration {
     # Built-in defaults: a section or key missing from the file is never a KeyNotFound error.
     return @{
-        Source  = @{ Cloud = 'Global'; TenantId = ''; ClientId = ''; CertificateThumbprint = '' }
-        Target  = @{ Cloud = 'Global'; TenantId = ''; ClientId = ''; CertificateThumbprint = ''; ServiceAccountUserId = '' }
-        Graph   = @{ MaxAttempts = 8; BaseBackoffSeconds = 2; MaxBackoffSeconds = 120; RequestTimeoutSeconds = 300; ExportModel = 'B'; InitialRatePerSecond = 20; MaxConcurrency = 32 }
+        Source  = @{ Cloud = 'Global'; TenantId = ''; ClientId = ''; CertificateThumbprint = ''; CertificatePath = '' }
+        Target  = @{ Cloud = 'Global'; TenantId = ''; ClientId = ''; CertificateThumbprint = ''; CertificatePath = ''; ServiceAccountUserId = '' }
+        Graph   = @{ MaxAttempts = 8; BaseBackoffSeconds = 2; MaxBackoffSeconds = 120; MaxRetryAfterSeconds = 600; RequestTimeoutSeconds = 300; ReadInactivitySeconds = 120; ExportModel = 'B'; InitialRatePerSecond = 20; MaxConcurrency = 32 }
+        Ghosts  = @{ DomainName = ''; DisplayNameFormat = ''; TrackingGroupName = 'TeamsTransfer - Ghost accounts'; CreateTrackingGroup = $false; UsageLocation = ''; ConfirmThreshold = 5000 }
         Store   = @{ Path = ''; Partitions = 256 }
         Output  = @{ Root = '.\out' }
         Logging = @{ RetentionDays = 14 }
+        Jobs    = @{ RetentionDays = 90 }
     }
 }
 
 function script:Merge-TmtConfiguration {
-    param([hashtable]$Base, [hashtable]$Override)
+    param([hashtable]$Base, [hashtable]$Override, [string]$SourcePath = '')
     foreach ($section in $Override.Keys) {
-        if ($Base.ContainsKey($section) -and $Base[$section] -is [hashtable] -and $Override[$section] -is [hashtable]) {
-            foreach ($k in $Override[$section].Keys) { $Base[$section][$k] = $Override[$section][$k] }
-        } else { $Base[$section] = $Override[$section] }
+        if (-not $Base.ContainsKey($section)) {
+            $where = if ($SourcePath) { " in $SourcePath" } else { '' }
+            throw "Configuration: unknown section '$section'$where. Allowed sections: $(($Base.Keys | Sort-Object) -join ', ')."
+        }
+        if ($Base[$section] -is [hashtable] -and $Override[$section] -is [hashtable]) {
+            foreach ($k in $Override[$section].Keys) {
+                if (-not $Base[$section].ContainsKey($k)) {
+                    $where = if ($SourcePath) { " in $SourcePath" } else { '' }
+                    throw "Configuration: unknown key '$section.$k'$where. Allowed keys: $(($Base[$section].Keys | Sort-Object) -join ', ')."
+                }
+                $Base[$section][$k] = $Override[$section][$k]
+            }
+        } else {
+            throw "Configuration: section '$section' must be a hashtable."
+        }
+    }
+    if ($Base.Jobs.RetentionDays -lt 0 -or $Base.Jobs.RetentionDays -gt 3650) {
+        throw "Configuration: Jobs.RetentionDays must be between 0 and 3650 (got $($Base.Jobs.RetentionDays))."
     }
 }
 
@@ -175,9 +215,9 @@ function Import-TmtConfiguration {
     [OutputType([hashtable])]
     param([string]$Path = (Join-Path $script:ToolRoot 'config\TeamsTransfer.config.psd1'))
     $config = Get-TmtDefaultConfiguration
-    Merge-TmtConfiguration $config (Read-TmtConfigurationFile $Path)
+    Merge-TmtConfiguration $config (Read-TmtConfigurationFile $Path) $Path
     $local = if ($env:TEAMSTRANSFER_LOCAL_CONFIG) { $env:TEAMSTRANSFER_LOCAL_CONFIG } else { [IO.Path]::ChangeExtension($Path, '.local.psd1') }
-    if (Test-Path -LiteralPath $local -PathType Leaf) { Merge-TmtConfiguration $config (Read-TmtConfigurationFile $local) }
+    if (Test-Path -LiteralPath $local -PathType Leaf) { Merge-TmtConfiguration $config (Read-TmtConfigurationFile $local) $local }
     return $config
 }
 #endregion
@@ -278,20 +318,25 @@ function Merge-TmtStore {
 Export-ModuleMember -Function Invoke-TmtGhosts, Invoke-TmtFileCopy, Invoke-TmtVerify, Invoke-TmtLotReport   # Ghosts, FileCopy, Verify (several Export-ModuleMember calls add up)
 . (Join-Path $PSScriptRoot 'TeamsTransfer.Import.ps1')
 . (Join-Path $PSScriptRoot 'TeamsTransfer.Plan.ps1')
+. (Join-Path $PSScriptRoot 'TeamsTransfer.Jobs.ps1')
+. (Join-Path $PSScriptRoot 'TeamsTransfer.Report.ps1')
 
-Export-ModuleMember -Function Initialize-TmtEngine, Import-TmtConfiguration, Get-TmtSourceHash, Open-TmtStore, Get-TmtStoreStatus, New-TmtGraphClient,
+Export-ModuleMember -Function Initialize-TmtEngine, Import-TmtConfiguration, Get-TmtSourceHash, Open-TmtStore, Get-TmtStoreStatus, New-TmtGraphClient, Test-TmtGraphPermissions,
     Invoke-TmtInventory, Invoke-TmtAssess, Invoke-TmtExport, Invoke-TmtLotExport, Invoke-TmtFiles, Export-TmtArchive,
     Initialize-TmtConsole, Write-TmtBanner, Write-TmtStep, Write-TmtItem, Write-TmtInfo, Write-TmtOk, Write-TmtWarn, Write-TmtFail, Write-TmtDetail,
     Write-TmtProgress, Write-TmtSummary, Write-TmtEndCard, Write-TmtLog, Start-TmtLog, Stop-TmtLog, Get-TmtLogPath, Reset-TmtRunIssues,
-    Format-TmtNumber, Format-TmtBytes, Format-TmtDuration, Format-TmtRate, Format-TmtProgressLine, Get-TmtExitMeaning,
+    Format-TmtNumber, Format-TmtBytes, Format-TmtDuration, Format-TmtRate, Format-TmtProgressLine, Format-TmtCsvCell, Get-TmtExitMeaning,
     Invoke-TmtImport, Write-TmtImportReport, Get-TmtImportExitCode,
-    Merge-TmtStore, Resolve-TmtWindow, ConvertTo-TmtWindowBoundaries, Get-TmtLotMembers, Initialize-TmtLot
+    Merge-TmtStore, Resolve-TmtWindow, ConvertTo-TmtWindowBoundaries, Get-TmtLotMembers, Initialize-TmtLot,
+    Start-TmtKeepAwake, Stop-TmtKeepAwake, Open-TmtEventLog, Close-TmtEventLog, Write-TmtEvent, Write-TmtJobPlan, Write-TmtJobStep, Write-TmtJobResult,
+    Write-TmtJobStatus, Get-TmtJobsRoot, Get-TmtJob, Get-TmtJobDescription, Get-TmtJobListing, Find-TmtJob, Get-TmtJobResumeText, Read-TmtJobRequest,
+    New-TmtCliJob, Get-TmtJobRemovalPlan, Remove-TmtJob, Invoke-TmtJobRetention, Write-TmtJobHtmlReport, Write-TmtJobOverview
 
 # SIG # Begin signature block
 # MIImKQYJKoZIhvcNAQcCoIImGjCCJhYCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAYd6tx1ZGJaJMn
-# 5v9cPh1r63qMEYXXb7Njxpfw0ZwQ7qCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA+CLm8Jab6dG0r
+# LPRewxlEaVExW/AJu1cmtCNPecgQpqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -368,23 +413,23 @@ Export-ModuleMember -Function Initialize-TmtEngine, Import-TmtConfiguration, Get
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAmBZ/AsOAC
-# NhOtrg7+fjIGiEEa8XdoxIC3ouEOEuX0ezANBgkqhkiG9w0BAQEFAASCAgAqg3OB
-# GFz7r22ukqEWFUKm3mJy8HR+qFJJbgfoTszOyFMkRDKoLcesSJJ1VbecUBkYI5Ey
-# IMcCVmQ7u4MDezfTGliYWjQosEQVSEZ64rOMIKQPGaty6jZm6Q8EhlWEFxbNK5Yx
-# SVJsRzuGnZuuL8vyfC23PuHd46UbhapuXEo8+nh7OznuVwoaweKhMRjvPMR2O/Jv
-# ZH463zCpCIeTaI35xMLfZmP7VoGQn5mHw3syn6s8kjX+ousSRYGyy/Gw6Koq4bit
-# XngS469wNn7VySeu9yf3M2vZkKeCuLucK2BROzVKkbhmiI59KYp0WJpiuoaCjTp0
-# j9BZ1vIfFVRDrzzgu9mg/H+0/iQH8uTJlE4ZJmpL59ZClozgKlrdSpeqlYL3bM41
-# QHhzeHviERJQfIgOn5U9Qz20ZlowR+VJBPUpdtn9rb3rcZ1nF2dqAU4CHnkEapry
-# qjzyPED5wbSP6XcKYeB1QdbQV1+ff6AJXshRYD8g6hSMe7kxGrOee5oBpvUTIh1v
-# LGNNW2B1xS2N4B1gU55WtIpLkXushugnMaNaDPlO4e52c26XwRjuW2HtGCpXKvng
-# V5taqQHI62UEycrycD10emfRlJqyjWA19+5OPNZk61kh2RlWLUFxFekuG4wT6ufQ
-# AK9quLhFI4sblzd13RycAaHi3d1rbJfEIopaZ6GCFM0wghTJBgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCD65Aw0NSBv
+# ZsyXnVu2emysNN7XMcAFOyCECpKzj8N1wjANBgkqhkiG9w0BAQEFAASCAgBmIzf0
+# 3Q/LNXc4yZX5Mk9KzhRzKt5RjZV5tYz9az2tRPxvfNB68xnsVGZKLRYjC9Nur7l3
+# Ha6fkt36BlAU++PATYiWrcqz8nlzHgj1XfR0J9HxVtFXmhOwxahhBmD1oMvT+K2y
+# rgVcvqDMlEmw1ZsLftArIm1X7/jkv4b1HHxyEm+rH0nsgT0n6DsXCfXqlHB0ZzIe
+# GZtxf9BmvJnSsT3G3iw5tB8tOP0mNiEpVp5u8NhhGA7SZpgwyKcAbPU6iV/sJszM
+# bF5NOUdBQFOnnBRIM3dsHSiRQxoHGTY8ZEEx0+3n2jUJrCfKV2xDdaCVIV5p6VJ0
+# xuRTl3uHl77+UcL5JJVVbqty6Nnuw82ghU4RV37jpWKKJU/CZlrrDUmKRr2tbsHL
+# iG69DivnZiwLKUHQFBJxjmynOVPj5pv3SG6N++N30qJsUzdn55gWYJXHFhe4FxoQ
+# Z6usIglSAKZ9RAngmySXOzq4FwaIQYJFa+si+kXuQS8vxWNw8B4LnnS1dzxzwMDZ
+# ao0qGdb8nzqCOZRbp6KNOF230h5egjW+BQca6G16SZe/lgtrr5POy0KO+LAK7u0b
+# k3HLIKhz86ikVjrfciw0FLy7+oyz2ZMuX45UhBMEfzRpRTBeq9WzvVUR6Fv9WTsN
+# NvUE1q1HBISBbXmEdNaGxc6qA1rivBCFHFkbcqGCFM0wghTJBgorBgEEAYI3AwMB
 # MYIUuTCCFLUGCSqGSIb3DQEHAqCCFKYwghSiAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIKWxG32CEDqpOCdqX1vp75jnmX85uw1638rpjCfHGYhIAggOHalZ8PiJ
-# 1xgPMjAyNjExMTIxNzI1NTNaMAMCAQECEE1KAtopWy5WiqKBx3JlfbugghGnMIIE
+# BAIBBQAEINGcGMyv+LMrXqtRdqDK5G8F7VswE0DERzkiAatku4EWAgh1zRLg0Fsd
+# jRgPMjAyNjEyMDIxMDI1NTlaMAMCAQECEDW7+am2ol3qqDkR4DHbnqGgghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -483,13 +528,13 @@ Export-ModuleMember -Function Initialize-TmtEngine, Import-TmtConfiguration, Get
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjU1M1owKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIM/S
-# YAYicH7IulYj88w8w7aYRINixvp2x/KIWtUaAJknMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjU1OVowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIFwr
+# O6zEsp2yx2puLsjWWUMjKDH2pg885zogx+ZSefcEMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERjBEAiBQfaGCcLUu8BOZBBKE58zMO4o2ZnHbSNZDZSln67IGbgIgKwTv
-# tPQxbbRNykZ3/vFSCuXYjNZauvnu28IRYCvZT60=
+# zj0EAwIERjBEAiAGGFzpDWi1zpBGaZj7SrfONhsaL6i9THSj0wxqj64+7AIgSL7R
+# eDPkb0pbRbm8+qr2QUJw6xt7xbyAvLpf4z8JidE=
 # SIG # End signature block

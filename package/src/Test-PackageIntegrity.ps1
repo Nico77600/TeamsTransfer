@@ -1,12 +1,13 @@
-﻿#Requires -Version 7.4
+﻿#Requires -Version 7.6
 <#
 .SYNOPSIS
     Verifies the Teams Transfer package before any of its code runs.
 
 .DESCRIPTION
-    Invoked by Invoke-TeamsTransfer.ps1 (and by the package builder). It checks PackageIntegrity.psd1, the manifest written by
+    Invoked by Invoke-TeamsTransfer.ps1, TeamsTransfer.psm1 and the package builder. It checks PackageIntegrity.psd1, the manifest written by
     tools\Build-PackageManifest.ps1: the SHA256 of every file of the package. Missing, changed, unlisted, duplicated or
-    reparse-point files fail closed.
+    unsafe reparse-point files fail closed. OneDrive cloud files, Data Deduplication and WOF/CompactOS tags are accepted while symbolic links,
+    junctions and unknown reparse tags are refused.
 
     Three states, always reported explicitly in the result (Status) and in Message:
       Valid                        the verifier, the manifest and every PowerShell file carry the trusted, timestamped owner signature
@@ -34,7 +35,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
 #>
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Root, [switch]$Distribution, [switch]$DevelopmentMode)
@@ -51,21 +52,93 @@ $editableFiles = @('config\TeamsTransfer.config.psd1', 'config\TeamsTransfer.con
 $generatedFolders = @('bin', 'data', 'logs', 'out')
 # Files that every manifest must list.
 $required = @(
-    'Invoke-TeamsTransfer.ps1', 'TeamsTransfer.psd1', 'TeamsTransfer.psm1', 'TeamsTransfer.Console.ps1', 'TeamsTransfer.Export.ps1', 'TeamsTransfer.Archive.ps1',
-    'src\Test-PackageIntegrity.ps1', 'src\Engine.Store.cs', 'src\Engine.Auth.cs', 'lib\sqlite\Microsoft.Data.Sqlite.dll',
-    'lib\sqlite\runtimes\win-x64\e_sqlite3.dll', 'templates\Archive.template.html', 'templates\Archive.template.js'
+    'Invoke-TeamsTransfer.ps1', 'TeamsTransfer.psd1', 'TeamsTransfer.psm1', 'TeamsTransfer.Console.ps1', 'TeamsTransfer.Export.ps1',
+    'TeamsTransfer.Archive.ps1', 'TeamsTransfer.Import.ps1', 'TeamsTransfer.Plan.ps1', 'TeamsTransfer.Verify.ps1',
+    'TeamsTransfer.Jobs.ps1', 'TeamsTransfer.Report.ps1',
+    'TeamsTransfer.Gui.ps1', 'TeamsTransfer.Gui.Core.ps1', 'TeamsTransfer.Gui.Jobs.ps1', 'TeamsTransfer.Gui.Wizard.ps1', 'TeamsTransfer.Gui.Demo.ps1',
+    'Start-TeamsTransferConsole.cmd', 'config\Permissions.psd1', 'dependency-lock.json', 'LICENSE', 'README.md', 'THIRD-PARTY-NOTICES.md',
+    'src\Test-PackageIntegrity.ps1', 'src\Engine.Store.cs', 'src\Engine.Auth.cs', 'src\Engine.Graph.cs', 'src\Engine.Catalog.cs', 'src\Engine.Events.cs',
+    'lib\sqlite\Microsoft.Data.Sqlite.dll', 'lib\sqlite\runtimes\win-x64\e_sqlite3.dll', 'lib\sqlite\runtimes\win-arm64\e_sqlite3.dll',
+    'lib\gui\Microsoft.Web.WebView2.Core.dll', 'lib\gui\Microsoft.Web.WebView2.Wpf.dll',
+    'templates\Archive.template.html', 'templates\Archive.template.js', 'templates\Report.template.html', 'templates\Overview.template.html'
 )
 $codeExtensions = @('.ps1', '.psm1', '.psd1')
 
+function Get-PathReparseTag {
+    <# Reads WIN32_FIND_DATAW.dwReserved0 without hydrating cloud placeholders. #>
+    param([Parameter(Mandatory)][string]$Path)
+    $api = Get-Variable -Name FindFileApi -Scope Script -ValueOnly -ErrorAction Ignore
+    if ($null -eq $api) {
+        $module = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly([Reflection.AssemblyName]::new('TmtReparseTag'), [Reflection.Emit.AssemblyBuilderAccess]::Run).DefineDynamicModule('TmtReparseTag')
+        $native = $module.DefineType('Native', 'Public, Abstract, Sealed')
+        foreach ($call in @(@('FindFirstFileW', [IntPtr], @([string], [IntPtr])), @('FindClose', [bool], @([IntPtr])))) {
+            $method = $native.DefinePInvokeMethod($call[0], 'kernel32.dll', $call[0], 'Public, Static, PinvokeImpl', 'Standard', $call[1], [type[]]$call[2], 'Winapi', 'Unicode')
+            $method.SetImplementationFlags('PreserveSig')
+        }
+        $api = $native.CreateType()
+        Set-Variable -Name FindFileApi -Scope Script -Value $api
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    $full = if ($full.StartsWith('\\?\', [StringComparison]::Ordinal)) { $full } elseif ($full.StartsWith('\\', [StringComparison]::Ordinal)) { '\\?\UNC\' + $full.Substring(2) } else { '\\?\' + $full }
+    $data = [Runtime.InteropServices.Marshal]::AllocHGlobal(592)
+    try {
+        $handle = $api::FindFirstFileW($full, $data)
+        if ($handle -eq [IntPtr]::new(-1)) { throw "Package integrity: the reparse tag of this path cannot be read (Windows error $([Runtime.InteropServices.Marshal]::GetLastSystemError())): $Path" }
+        [void]$api::FindClose($handle)
+        if (([Runtime.InteropServices.Marshal]::ReadInt32($data, 0) -band 0x400) -eq 0) { return $null }
+        return [uint32]([long][Runtime.InteropServices.Marshal]::ReadInt32($data, 36) -band 0xFFFFFFFFL)
+    }
+    finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($data) }
+}
+function Test-ReparseTagAllowed {
+    <# Refuses name-surrogate tags (symlinks, junctions, mount points) and unknown tags; accepts OneDrive cloud files, Data Deduplication and WOF/CompactOS. #>
+    param([Parameter(Mandatory)][uint32]$Tag)
+    if ($Tag -band 0x20000000u) { return $false }
+    return (($Tag -band 0xFFFF0FFFu) -eq 0x9000001Au) -or $Tag -eq 0x80000013u -or $Tag -eq 0x80000017u
+}
+function Get-RefusedReparseTag {
+    param([Parameter(Mandatory)]$Item)
+    if (-not ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
+    $tag = [uint32](Get-PathReparseTag $Item.FullName)
+    if (Test-ReparseTagAllowed $tag) { return $null }
+    return $tag.ToString('X8')
+}
+function Test-CloudReadErrorCode {
+    param([int]$Code)
+    return $Code -in 362, 369, 386, 388, 389, 393, 398, 404, 426
+}
+function Get-ReadFailureCode {
+    param($Exception)
+    for ($depth = 0; $null -ne $Exception -and $depth -lt 8; $depth++) {
+        if ($Exception -is [ComponentModel.Win32Exception]) { return [int]$Exception.NativeErrorCode }
+        $hresult = [long]$Exception.HResult -band 0xFFFFFFFFL
+        if (($hresult -shr 16) -eq 0x8007) { return [int]($hresult -band 0xFFFFL) }
+        $Exception = $Exception.InnerException
+    }
+    return 0
+}
+function Get-PackageFileHash([string]$Path) {
+    try { (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash }
+    catch {
+        $code = Get-ReadFailureCode $_.Exception
+        if (Test-CloudReadErrorCode $code) {
+            throw "Package integrity: this cloud file (OneDrive) is not downloaded and cannot be downloaded now (Windows error $code): $Path. Reconnect this computer to the network so that the file can be downloaded, then start the tool again, or install the tool outside OneDrive."
+        }
+        throw
+    }
+}
 function Assert-PlainPath([string]$Path, [bool]$Directory = $false) {
     $item = Microsoft.PowerShell.Management\Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint -or $item.PSIsContainer -ne $Directory) {
+    $refused = Get-RefusedReparseTag $item
+    if ($refused) { throw "Package integrity: reparse point that is not accepted (tag 0x$refused): $Path" }
+    if ($item.PSIsContainer -ne $Directory) {
         throw "Package integrity: unsafe path or unexpected type: $Path"
     }
     $parent = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Path))
     while ($parent) {
         $ancestor = Microsoft.PowerShell.Management\Get-Item -LiteralPath $parent -Force -ErrorAction Stop
-        if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Package integrity: reparse-point ancestor: $parent" }
+        $refused = Get-RefusedReparseTag $ancestor
+        if ($refused) { throw "Package integrity: reparse-point ancestor that is not accepted (tag 0x$refused): $parent" }
         $parent = [IO.Path]::GetDirectoryName($parent)
     }
 }
@@ -95,6 +168,7 @@ if (-not [IO.File]::Exists($manifestPath)) {
     }
 }
 Assert-PlainPath $manifestPath
+[void](Get-PackageFileHash $manifestPath)
 
 # Signature state: the verifier and the manifest must both carry the owner signature.
 $signed = (Test-OwnerSignature $PSCommandPath) -and (Test-OwnerSignature $manifestPath)
@@ -128,15 +202,22 @@ foreach ($kv in $listed.GetEnumerator()) {
     $full = [IO.Path]::Combine($rootPath, $kv.Key)
     if (-not [IO.File]::Exists($full)) { $problems.Add("missing: $($kv.Key)"); continue }
     Assert-PlainPath $full
-    if ((Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash -cne $kv.Value) { $problems.Add("changed: $($kv.Key)"); continue }
+    if ((Get-PackageFileHash $full) -cne $kv.Value) { $problems.Add("changed: $($kv.Key)"); continue }
     if ($signed -and [IO.Path]::GetExtension($full).ToLowerInvariant() -in $codeExtensions -and -not (Test-OwnerSignature $full)) { $problems.Add("not signed by the owner: $($kv.Key)") }
 }
-$prefix = $rootPath + '\'
-foreach ($file in [IO.Directory]::EnumerateFiles($rootPath, '*', [IO.SearchOption]::AllDirectories)) {
-    $relative = $file.Substring($prefix.Length)
-    if ($relative -ceq 'PackageIntegrity.psd1' -or $relative -cin $editableFiles) { continue }
-    if ($generatedFolders -contains $relative.Split('\')[0] -and $relative.Contains('\')) { continue }
-    if (-not $listed.ContainsKey($relative)) { $problems.Add("unlisted: $relative") }
+$queue = [Collections.Generic.Queue[string]]::new()
+$queue.Enqueue($rootPath)
+while ($queue.Count) {
+    $directory = $queue.Dequeue()
+    foreach ($item in Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop) {
+        $relative = [IO.Path]::GetRelativePath($rootPath, $item.FullName)
+        if ($directory -ceq $rootPath -and $item.PSIsContainer -and $item.Name -cin $generatedFolders) { continue }
+        $refused = Get-RefusedReparseTag $item
+        if ($refused) { throw "Package integrity: protected reparse point that is not accepted (tag 0x$refused): $relative" }
+        if ($item.PSIsContainer) { $queue.Enqueue($item.FullName); continue }
+        if ($relative -ceq 'PackageIntegrity.psd1' -or $relative -cin $editableFiles) { continue }
+        if (-not $listed.ContainsKey($relative)) { $problems.Add("unlisted: $relative") }
+    }
 }
 if ($problems.Count -gt 0) {
     $shown = ($problems | Select-Object -First 10) -join '; '
@@ -153,8 +234,8 @@ return [pscustomobject][ordered]@{
 # SIG # Begin signature block
 # MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBEVHEHCjM6673d
-# EkNRgKGSbRpqwMZ3Zi8k23PtI+ipWqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCfaFC66B5aLrNZ
+# VgaPhQ4yWZJKHz70qQDrt82AdmNTwKCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -231,23 +312,23 @@ return [pscustomobject][ordered]@{
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDo/b+wEqkZ
-# 6jGbq8joY53VyqBExzOsr/mkC/3KFcsXnTANBgkqhkiG9w0BAQEFAASCAgCP3y/Y
-# /Pxs1Qk7rEcvCdzKg2f0kvlhjexdF1uXeNwqQ8jdUpb+XbfbRQs5cvFNduDiyfI4
-# EP2sL57apSUbJAJA1WQcl7wMxSveKNCYKhaOoTXYV0/CQxBhbCjwoIgXgvoxQyot
-# 9TD8cx1YhaLcmACZDgtO5Gdb9OTBLAJMzw+HLUqJUdstrGhVUthU3Yjt9+EjJAm0
-# vWMjr+aTPtbKqJuhl+DDWCYY2Epd81V8s9Fq2PIZgR0aQbm6NWKOAxKDZI+h9RKA
-# OQERQQ1M4Rbon9jhxRisd8Hyo5ZNY7+A8i1Fv+VKYhRLbizDdCSWD23piZaMUORA
-# dYehfRjzMZzXyHrVmBVxoQTpQvWLz+oC/5Xqbkus22vBckvDH6C1OS9nSd357trJ
-# xOczbYZdZnnPoaMEgiSN4WSqZnmIVnlehjSlbH9uvku16xlfYAZemOGP1hlZWpKk
-# X6bqKNaR8aeHrviNrLEvDkZhVEkwRyn1CeOqJutxOsWqKwR7Q0bjmmY2qAjRURMt
-# 4fYsE1eSJPt8cskAMfvbCXLx14uUG3/1DiWBDVV9YmO0TclxeZV4ZNlHkMyJ99OW
-# 03jEz0HpSo6HqPVUoXI8ARlepxuPRFrqNyuhaE52I/BGWmq9Sk26Who2rD+zBe4H
-# FB6S0fN3t14aHdpdJDUbjiYLL1k28NZiHVwQp6GCFM4wghTKBgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCArsqwvgSYY
+# bfe3fcxDs/Yg/PYNW9J1n6LoL2I9j2uvXjANBgkqhkiG9w0BAQEFAASCAgBbn8fB
+# XfSWeXZVN1E+aL9FsFcu3seI3JxvFV0RQikPknYogLGGoSad7XDilhcDE8G8uI6y
+# 4IEnn8nZu5aRGj5otJUlN1zfvDEjAgb1G8zlG3OfwX+hbVf1/fPYlXru23IL1wIH
+# hHsyLiNC2V9uYx4l2kxZrJ5uhVuvjqlCQpTDsp26kC8PZvdYQgxmAMSQ4PI1rGZJ
+# IekI8TqSFilPVRq0a4lIy8rWskbEmPnrndkEDF7VCEuBdJbFZzLcDpMMJBsB9eb4
+# NbT2nYzyanJrm2QFsYpK0+vF+w2N8s2uWuVM06Jtoc42Byua1R926dg9jjYZREix
+# TZJBF7o/tIFSSQ+EdKP93ZkHWB8WRH5JeEbB5ysOV9pAEGfjtpXFwDO+Sgv35oEt
+# 7P3S32ZdGM+f2CjBl8o5C6WBFI1WcSbNG0wssT5qjFiEnkowpkBDIn3q7oOIwcbQ
+# Tr+CJEO5CEujroGJW0BGFllcNqGbdXTi5ygfJyNB7TuPEj5JiR+4qMEOhovfBndb
+# +OnXjOt7o5DIvo7/3IBPGI7WhOwvHt+kMb1O+Esks8GIukZ8W6qljDog7UihflG9
+# D+JH5uPn+qOovIin5cGuN5KdnmW+5e04pjjFq+F+XO/nmYSXL0vf9si+gHt7pPaN
+# G3tM3Z8p4MhimDm4L+76CX4BNMCD8IB1cqpz5aGCFM4wghTKBgorBgEEAYI3AwMB
 # MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIHId572ung/ellKaTCS9mgTc89Z5HrdSks9nXI/nVWVTAghJp/mNrd3h
-# RRgPMjAyNjExMTIxNzIzMjBaMAMCAQECED0k0nxTufyxf2ejpklRmj+gghGnMIIE
+# BAIBBQAEIJ0LX1e1/2VY49qnEjhhfvrsOz2zWs1MflwDGdUjdqGfAghZQbzBRnnc
+# hBgPMjAyNjEyMDIxMDI1MzNaMAMCAQECEG8LufHYBhdUq3lNSjZoz2ygghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -346,13 +427,13 @@ return [pscustomobject][ordered]@{
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjMyMFowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIH9a
-# koOXEnCyLDjTKqXku/mDRF6EJ0Z2Y0L9rtFHYdDdMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjUzM1owKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIMnk
+# RZsvU2DL3jXqHZV+YMFLXix7GdN055+kqbU2J22wMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEAoi95wPnoRXNH++nh01GYNZcUcqM8asTDBfnUk56uoKcCICn/
-# w9RqS6DU6KVp+sj1IJ5cSD+uPQ5SHI3lkraWpJvk
+# zj0EAwIERzBFAiEApn80dRw9gXL2ImzwK/2EBFckgXwT4XQNAVPqwbcFfycCIFS6
+# Rd3MrDxu36FgJq13AFTFjXw5ia4TDdsMBwGH6kdw
 # SIG # End signature block

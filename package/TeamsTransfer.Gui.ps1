@@ -1,21 +1,23 @@
-﻿#Requires -Version 7.4
+﻿#Requires -Version 7.6
 
 <#
 .SYNOPSIS
-    Teams Transfer console: a WPF window over the same module functions and the same engine as Invoke-TeamsTransfer.ps1.
+    Teams Transfer console: a native .NET 10 WPF Fluent window over the same module functions and engine as Invoke-TeamsTransfer.ps1.
 
 .DESCRIPTION
     Started by Invoke-TeamsTransfer.ps1 -Gui (or Start-TeamsTransferConsole.cmd): pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui.
-    A guided flow in five steps: 1 Setup (store, configuration, Source and Target tenant with traffic lights), 2 Task, 3 Verify, 4 Run, 5 Next steps.
+    A guided flow in five steps: 1 Setup (this computer checks, store, configuration, Source and Target tenant with traffic lights),
+    2 Task (with period DatePickers, lot lifecycle controls and Continue a job), 3 Verify, 4 Run, 5 Next steps.
     The tasks: Estimate (Assess), Export conversations (Inventory, Export, Files), Browse the archive (the Teams-like viewer, WebView2), Import a lot
     (Plan, Ghosts, Copy files, Import, chained) and Verify a lot (Verify, Report). Every step of a task calls the same module function as its command
-    line mode, in a background runspace, with a stop file, a live progress line and the house log. The task that writes into the target tenant
-    previews first (nothing runs on page load) and asks for an explicit Apply, with a confirmation, on the Verify step.
+    line mode, in a background runspace, with a stop file, structured job records, a live progress line and the house log. The task that writes into
+    the target tenant previews first (nothing runs on page load) and asks for an explicit Apply, with a confirmation, on the Verify step.
 
     -Demo uses a synthetic source tenant, a synthetic target tenant and a temporary store (the demo sources of package\demo (a synthetic tenant and a fake Graph) are compiled with the
     engine in this mode only): every page works offline, for screenshots, tests and demonstrations. A DEMO badge is always visible.
 
-    Needs lib\gui (Wpf.Ui, WebView2): tools\Get-TeamsTransferDependencies.ps1 installs them, pinned and verified (dependency-lock.json).
+    Uses native .NET 10 WPF Fluent theming (PowerShell 7.6+) with no third-party WPF UI library.
+    WebView2 libraries under lib\gui power the offline Archive Explorer (tools\Get-TeamsTransferDependencies.ps1 installs and verifies them).
     The Microsoft Edge WebView2 runtime is not redistributed: without it the Explorer shows a message and everything else works.
 
 .PARAMETER Demo
@@ -38,7 +40,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
 
     This Script is a Personal project.
     It's provided "AS-IS". It's not an official Microsoft product so no support can be expected from Microsoft.
@@ -58,20 +60,20 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $packageRoot = $PSScriptRoot
+$enCulture = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+[Globalization.CultureInfo]::DefaultThreadCurrentCulture = $enCulture
+[Globalization.CultureInfo]::DefaultThreadCurrentUICulture = $enCulture
+[Threading.Thread]::CurrentThread.CurrentCulture = $enCulture
+[Threading.Thread]::CurrentThread.CurrentUICulture = $enCulture
 
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA) {
     throw 'The console needs an STA thread. Start it with: pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui (or use Start-TeamsTransferConsole.cmd).'
 }
 if (-not $IsWindows) { throw 'The console runs on Windows only (WPF).' }
 
-# 1. WPF and the pinned libraries (lib\gui). Checked against dependency-lock.json by tools\Get-TeamsTransferDependencies.ps1 -Verify.
+# 1. Native .NET 10 WPF Fluent (zero third-party WPF UI DLLs).
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Drawing
 $guiLib = Join-Path $packageRoot 'lib\gui'
-foreach ($dll in 'Wpf.Ui.Abstractions.dll', 'Wpf.Ui.dll') {
-    $p = Join-Path $guiLib $dll
-    if (-not (Test-Path -LiteralPath $p)) { throw "Missing $p. Run tools\Get-TeamsTransferDependencies.ps1 (it downloads the pinned libraries from nuget.org and verifies them)." }
-    if (-not ('Wpf.Ui.Controls.FluentWindow' -as [type]) -or $dll -eq 'Wpf.Ui.Abstractions.dll') { Add-Type -LiteralPath $p }
-}
 
 # 2. WebView2 (managed libraries + native loader). A failure here is not fatal: the Explorer shows the reason.
 $webView2Error = $null
@@ -116,8 +118,8 @@ Start-TtgConsole @startArgs
 # SIG # Begin signature block
 # MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBNyODkdF11A0WL
-# 05thSL039rCmmSMdw4gm079jC1ybCqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCx0dbnkz0u9SwT
+# 5GzCPsmKqCgfzrwtkIyQ2UavCBYVhqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -194,23 +196,23 @@ Start-TtgConsole @startArgs
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCAMuSVeBVT
-# xB+WjOJm2jftii9Ov/0E2ms4WPkVtPWNYDANBgkqhkiG9w0BAQEFAASCAgBmEzhw
-# M7tPPKJ+wkHH928nSjmA3jGv5me0BesnvVnl5fJCgQt32EEDfpNI5nQ5b+d5Wcuq
-# EZQS4sIf4mesYPqCYE5GJX4GknIsJWzrwGZb23tbp21s6sFTY9AgbPUyj6J/mBtl
-# vRqGq0oIlHTuwAM2rOsdcHBdChBJwXN6IH2Usxwrl2dS3aGw2xOJcE7kt6WlT+mJ
-# VgsgP4+TLkjr0yoAKto5ETV8pqGmCB/O4HjI3ELGwR3Os4K7LZncC3MUYvoJcYqn
-# VBsZap/Qzlg8y39LE/gJOMAOEEKkI6ZA/cSv7fW+HfVqdTfs91eXE9DYJBA1C8/H
-# S9lfpwWSMoZhxRGSHiTIH89mUhqmvkIXxux0xETFlEabin2Cvq7bHC9CziQnrAg1
-# xaoEzXA5TGbufiLgvpbfk6lUpcBLf6/KpT8CkfegW9gZ+bmZsHZQ+FR2alqCMsbZ
-# rD1fgCT2rpbu39kG3XWVREFB6QPzas7eaucXEuF9L/pVEOVT3CaM+rU2De+MtLSN
-# 6CljEjthIQ0qnFkxagl/4zJPW6QJe2pBPeCtQk8IkzXV5qwacY0JXWYIJPPLtRDZ
-# MynqLsQ2sa6mxjncOd8kftnY0+X9gh3fKZrxwJhFWgSZqBI5EFYZTW190mjqrBIQ
-# xVYOxrl4Ffo1mRyobJnfeohNem0cXz8VF3ENLqGCFM4wghTKBgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCheUIX1GcY
+# GyEIyIkFIaJn0g6QKZx8MwdyXjAnuQdxdTANBgkqhkiG9w0BAQEFAASCAgAuKOMe
+# K2p31/GQSUPGkeR6JHKAXhicCAPQOWQJ9Xm/J4llItijktEcGnASCcTQgoaNwByv
+# XATSCt1TclITWI6+/EePv1iThny+eApOgtAlU0SLl3yUPIK4ZY4mxFJ5lfYNEWES
+# kDeIstWAypU6snlPcs4H4KK+U6vmj50N5om1G4ZUSmlz9cv3ximAM0uT1Nt+IqnM
+# ldGJ69MkgxD2N8voDgAroaQl/l+qD4RiydBy+PSQRCNrDlv/EYiUSztbd784cEaw
+# LBikezzbhbAJHniAEK5jZRj8+AjGKqrWq3gpS4YdJaCltkeUgHg+7MVmVa2BLpBk
+# Rfr72SQRsYMw5m2D59hxMqhNI0tCLNYloUBdxC+XI145kHl1ybDTUSHRX5rQM8xe
+# SpbkEyOvioAZHYnhoYRh9BtOamaaulvWKMTt5BrLOF/27puzrHMRGukaxr5Z1Iqg
+# ida8+dt/aqpID8aLc1r3gzi63xRfqzz5+pWmkvWXVVh1gU5aGAFMP8sgksU+lukk
+# s2sJ8gNmNy5W0ypJ6fAWiL1xwqyFIHeCXM1+kil+GQHWdThMegPt2udQSdgyfZNo
+# lcS561+8q9FrfjOLcPjjqw2G1i6/derMQNMtrnBVjOswuSvI36RAn67BtTq3wJOg
+# CfXmRrvaOiRcmf71WcO3PthoVpvGBs5GjOO7CaGCFM4wghTKBgorBgEEAYI3AwMB
 # MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIN/18/ZNG6fmGAfHu/LGmZhfJID8NLEGnc8D2lXqWG+JAghGl2+8RKaD
-# ohgPMjAyNjExMTIxNzI0NTZaMAMCAQECEHF3yxqq4Xjwa1i2KVNTOd6gghGnMIIE
+# BAIBBQAEIHLTqkChjuvzAPktDFMgjvW8CMkNF6I2tq8Adim19nhwAggVZx1As89R
+# bxgPMjAyNjEyMDIxMDI1NDZaMAMCAQECEH0KwKoodsfwS8cmI3g1UOGgghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -309,13 +311,13 @@ Start-TtgConsole @startArgs
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjQ1NlowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIBkP
-# xqIhGdgEnh/gxbP0LGESbwXlJ4M6eIcRk/BCACwuMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjU0NlowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIAQq
+# CAwTWYJ0gxQSMONUPcHKBWDDRdCM05nUK6DIG3LMMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEAls16sfe3Ns5ibUa91ABPWuV450kJLFcKk4ibBcTsl6sCIFR9
-# vC7pybruHT6a9OmcyMIHaM5Uym9Noywd2Uhvqcev
+# zj0EAwIERzBFAiEAw8U7EppSCX9hAe0cGYc0l9BARKjiYXsLE31+u5qGXDUCIBfc
+# fqRtLwG3ds6/nHesnBPZ28LyBXXRP1CvSS3NoI/G
 # SIG # End signature block

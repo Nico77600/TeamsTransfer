@@ -90,8 +90,13 @@ function script:Write-TmtUtf8Csv {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Path)))
     $list = @($Rows)
     if ($list.Count -eq 0) { [IO.File]::WriteAllText($Path, "`r`n", [Text.UTF8Encoding]::new($false)); return }
-    $csv = $list | ConvertTo-Csv -NoTypeInformation
-    [IO.File]::WriteAllText($Path, (($csv -join "`r`n") + "`r`n"), [Text.UTF8Encoding]::new($false))
+    $cols = @($list[0].PSObject.Properties | ForEach-Object { $_.Name })
+    $lines = [Collections.Generic.List[string]]::new()
+    $lines.Add(($cols | ForEach-Object { Format-TmtCsvCell $_ }) -join ',')
+    foreach ($row in $list) {
+        $lines.Add(($cols | ForEach-Object { Format-TmtCsvCell $row.$_ }) -join ',')
+    }
+    [IO.File]::WriteAllText($Path, (($lines -join "`r`n") + "`r`n"), [Text.UTF8Encoding]::new($false))
 }
 
 function script:Step-TmtLot {
@@ -441,8 +446,8 @@ function Invoke-TmtLotReport {
 # SIG # Begin signature block
 # MIImKgYJKoZIhvcNAQcCoIImGzCCJhcCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAwe5syPCu2V1rs
-# /jtZPqlS5pft18Ix3Y556iS9/mQgj6CCDW8wggZyMIIEWqADAgECAghkM1HTxzif
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD+1OY55fbgi31H
+# H094H/DOffKYQKIyGsXP7jn8OwbGUqCCDW8wggZyMIIEWqADAgECAghkM1HTxzif
 # CDANBgkqhkiG9w0BAQsFADB8MQswCQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMx
 # EDAOBgNVBAcMB0hvdXN0b24xGDAWBgNVBAoMD1NTTCBDb3Jwb3JhdGlvbjExMC8G
 # A1UEAwwoU1NMLmNvbSBSb290IENlcnRpZmljYXRpb24gQXV0aG9yaXR5IFJTQTAe
@@ -519,23 +524,23 @@ function Invoke-TmtLotReport {
 # A1UEAwwrU1NMLmNvbSBDb2RlIFNpZ25pbmcgSW50ZXJtZWRpYXRlIENBIFJTQSBS
 # MQIQBof4ljXihJpmCqqt2mhAWzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDhCQnUWi/x
-# JHyQ9WE9hU6k5Lr24vPkkxKtczXhlWmDAjANBgkqhkiG9w0BAQEFAASCAgBolbka
-# ul8qBkqzkFw6994F/Wd8X3egUp6xocd6m54HOH6rqvNJ+74PCjiBmS2S+yGTtop5
-# W+NzCpKmlKRnT+xE+V9f/S5fofenrf2jGqeZJrLJRPFswfo3jmCnRrrFlzxZ+vkW
-# tyViVPhU/xLen6P1geRNBqdv2GuaYQtmibBgDv7ow57q9ple3qzwoPn+uZAZEgCs
-# LJWyJzSa/6LXwTRqUsg2GzgwLavPkpt7B3YqK44zETvjW7e7Kmch/DnBCG6UV+zd
-# nQLdLQY7TNZ02FcsCqK60eISgbdDpn+NaZHNbOVcvObkVvu0Opp6Zv+2cWXXOCJi
-# nmK2f8j7KO6nf2PjQjMfupXhGKloQErwkPGt8HgYYbdsjfW6nEKIim9oQgHzzOrL
-# yXH5qEmnivEKN1dXlTKQ00K0kUz9QS/bne7Oy2jcpV6QTaiaLCwv6A4i6FhhPi39
-# YgiuIrAI6oVY3g57eFrdLWxjpG1NCKBpWCn5r3csIaZpHtxo8fZvyAZSC/RnfeWp
-# cdC/GXF7BEXMx5VEr6LvS/BDm/ODO/zLPgnXxuwf67HqzTjZz6CCtMU47ms5UxAQ
-# iLdvBdxvGjEVtpM/TP3NSWYVrt19ywg5nJ+xxXCg4Qsx9si8tSdnwcPOrvd50XxR
-# kCvysd0b9gSt0PIlQhUdDixOfVlCMAwDGndeIqGCFM4wghTKBgorBgEEAYI3AwMB
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAvrHogwq76
+# Kh69SALYtpGyHfwKOOiJ+Pf3DNAIuL0pzjANBgkqhkiG9w0BAQEFAASCAgATcHVu
+# qgzzNvz7Cx+xFMPi2IQVar8gK2bAp2NXpjkGZf7EYw8/bXKNXZ/TmWH2UEpuxTNJ
+# oNNVGttLnyDU2yJ+NvjlUGqs/zHY9jX9qWscnv6zc+L1RkQ1TZVZhTt3oLtyTaVK
+# BJb7hrps06XrnGM31DOTD3ClMBcleCkA+uZLD+1XTvhi/SputDUrgeuRpibT/gW0
+# MYPE/vBySq9GmKY2iobQYDVp7hy77OQoeEevx7Io0GU9bSiQydX/ZedohWxSTlBx
+# yoPDh+DLwybygtYJohSSf/SCQRCjuPaX8iuVRpHhb+TkiOmkqjRTOHjGhi95ulVD
+# IKJNJDICl0eeUv1E3E8q3A5QnzEHqPdRLk3q6kTxRnbkZhV50bi6KbkYxrtTg/gR
+# ufq9Z3OOPhGpBscc/2jdJDGU6vwsYOe2C718oRLfXhYFGStEXzUQPINBeldU0PPu
+# GTWN/Z4nM0oklML+34+oE1ichbFJGiDsg/4B0OBN2Y0A3a4Gf+9thDGWAEzuu0UT
+# cJtI6XXgJLXctZShJkymb+AtpIz8eyACpRQRbZuwI8Rps4lAKQDlsVASPyueyoFx
+# iZ5XpMRsiakyG54nen7WRrERL377I9RHGEhO1ph9T2TEMhoKBik2hcVSAQv0gTiD
+# Ld56Ivi1BiPIRdT/gnxHFAEwdCtiqPGPRDGRJ6GCFM4wghTKBgorBgEEAYI3AwMB
 # MYIUujCCFLYGCSqGSIb3DQEHAqCCFKcwghSjAgEDMQ0wCwYJYIZIAWUDBAIBMIGJ
 # BgsqhkiG9w0BCRABBKB6BHgwdgIBAQYMKwYBBAGCqTABAwYBMDEwDQYJYIZIAWUD
-# BAIBBQAEIFbRpK+5WVA4cjqwghHR6FRgNxc9JSckvpGD9TarINOQAghr1rtFL/5p
-# qhgPMjAyNjExMTIxNzI2MDJaMAMCAQECEDuHU21WLGmnAcwrmL7o/SOgghGnMIIE
+# BAIBBQAEIHknOhKokoO4bumE+Keq0CesV4M+qQu+dKgYKrZtQ5L8Agh5yGvDoaxa
+# kxgPMjAyNjEyMDIxMDI2MDRaMAMCAQECEEG4VHsfw52JublEcq0OwBmgghGnMIIE
 # 8zCCAtugAwIBAgIQVEP4N71a7hgBhHK4XNqO4zANBgkqhkiG9w0BAQsFADByMQsw
 # CQYDVQQGEwJVUzEOMAwGA1UECAwFVGV4YXMxEDAOBgNVBAcMB0hvdXN0b24xETAP
 # BgNVBAoMCFNTTCBDb3JwMS4wLAYDVQQDDCVTU0wuY29tIFRpbWVzdGFtcGluZyBJ
@@ -634,13 +639,13 @@ function Invoke-TmtLotReport {
 # czEQMA4GA1UEBwwHSG91c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMM
 # JVNTTC5jb20gVGltZXN0YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4Y
 # AYRyuFzajuMwCwYJYIZIAWUDBAIBoIIBYDAaBgkqhkiG9w0BCQMxDQYLKoZIhvcN
-# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTExMjE3MjYwMlowKAYJKoZIhvcNAQk0
-# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIOH7
-# j70iaGWLdHxqQ8LCig5LGO4ois/yGrculpu5KZ9CMIHIBgsqhkiG9w0BCRACLzGB
+# AQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI2MTIwMjEwMjYwNFowKAYJKoZIhvcNAQk0
+# MRswGTALBglghkgBZQMEAgGhCgYIKoZIzj0EAwIwLwYJKoZIhvcNAQkEMSIEIIkJ
+# ZB60R1FSO0P542BtXMEWtDeavUoCdr5r4SzNNUhgMIHIBgsqhkiG9w0BCRACLzGB
 # uDCBtTCBsjCBrwQgV0/qF6r6XnxqK5sIyZixc15FCzhzykTmokygkw5j87AwgYow
 # dqR0MHIxCzAJBgNVBAYTAlVTMQ4wDAYDVQQIDAVUZXhhczEQMA4GA1UEBwwHSG91
 # c3RvbjERMA8GA1UECgwIU1NMIENvcnAxLjAsBgNVBAMMJVNTTC5jb20gVGltZXN0
 # YW1waW5nIElzc3VpbmcgUlNBIENBIDICEFRD+De9Wu4YAYRyuFzajuMwCgYIKoZI
-# zj0EAwIERzBFAiEA+/kal68GPnwoTYdNXpQuG6SJU4VWAWJIcUyXil+MHbYCIFpE
-# 3dImNmal7Cgiu40eP5stIa2TxA8n138Mrjb9hUCP
+# zj0EAwIERzBFAiBHwxoExYmXHg1Uzyb667BBH4mQ+RPon9nghkt9r54AUAIhAMKd
+# yk7gGqJOnwwDNJdWq1GpfQ2fSOgUejxrdTpzcXq4
 # SIG # End signature block

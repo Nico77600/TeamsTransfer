@@ -3,14 +3,13 @@
   "kind": "TeamsTransfer.DependencyLock",
   "classification": "Pin metadata of the third-party dependencies of Teams Transfer: the GUI libraries of the console and the SQLite libraries of the engine, with the retained licence texts. Packages come from nuget.org only; each package is checked against its published SHA-512 and each selected file against the SHA-256 below before it is copied. The licence texts of SQLite are not inside the packages: they are retained from the official sources named in notices, with their SHA-256.",
   "target": {
-    "framework": "net8.0-windows",
+    "framework": "net10.0-windows",
     "runtimeIdentifiers": [
       "win-x64",
       "win-arm64"
     ],
     "reviewedFor": [
-      "PowerShell 7.4",
-      "PowerShell 7.5"
+      "PowerShell 7.6"
     ]
   },
   "acquisition": {
@@ -71,54 +70,6 @@
           "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90",
           "target": "lib\\licenses\\WebView2\\NOTICE.txt",
           "kind": "notice"
-        }
-      ]
-    },
-    {
-      "id": "WPF-UI",
-      "version": "4.1.0",
-      "bytes": 15841068,
-      "sha512": "ice0kdV+lRugudIaAeRJZAf4DTDcD5lhmePNBckzKCDKS4VqiqnnLX7E8fHFJxYCMR/aFabMgkK5/qBKVQPXRg==",
-      "sha512Source": "nuget.org package metadata (V2)",
-      "license": "MIT with complete embedded-component notices; Segoe font is an OS reference, not a font byte to distribute",
-      "selectedFiles": [
-        {
-          "entry": "lib/net8.0-windows7.0/Wpf.Ui.dll",
-          "bytes": 5992960,
-          "sha256": "27381aef2eeb26e7aa078a85ee4886033c7ba1dbaec2cf18634b71d13b78247d",
-          "target": "lib\\gui\\Wpf.Ui.dll",
-          "kind": "runtime-managed"
-        },
-        {
-          "entry": "LICENSE.md",
-          "bytes": 1143,
-          "sha256": "efb68dbccb1be73cd78729b76f39720132126bacff8194eed934323bab6455b7",
-          "target": "lib\\licenses\\WPF-UI\\LICENSE.md",
-          "kind": "notice"
-        },
-        {
-          "entry": "ThirdPartyNotices.txt",
-          "bytes": 7031,
-          "sha256": "871e788e025383423fae377a97229dafcb9254687ce917d63ebbf7b10f34c588",
-          "target": "lib\\licenses\\WPF-UI\\ThirdPartyNotices.txt",
-          "kind": "notice"
-        }
-      ]
-    },
-    {
-      "id": "WPF-UI.Abstractions",
-      "version": "4.1.0",
-      "bytes": 170231,
-      "sha512": "lk9CST5QYihLHW5Msn60QR92jOb8KFucMJrSfCLOvQPw9n6+tSbb+2GZzo47PUcF+6XAyou3OxBJbHA9KTBRsg==",
-      "sha512Source": "nuget.org package metadata (V2)",
-      "license": "MIT; same LICENSE.md / ThirdPartyNotices as WPF-UI",
-      "selectedFiles": [
-        {
-          "entry": "lib/net8.0/Wpf.Ui.Abstractions.dll",
-          "bytes": 7168,
-          "sha256": "e43b690c8f9f543ed6f8fbb420dff50d911640b97ceb318390d5137af0bbf81f",
-          "target": "lib\\gui\\Wpf.Ui.Abstractions.dll",
-          "kind": "runtime-managed"
         }
       ]
     },
