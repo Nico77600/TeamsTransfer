@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: app-only authentication (client credentials, no MSAL)
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  Why this file exists, and why there is no MSAL here:
 //    The export and the import run unattended, app-only (Chat.Read.All, Teamwork.Migrate.All...), for days.
@@ -260,6 +260,8 @@ namespace TeamsTransfer
             var clean = new StringBuilder();
             foreach (char ch in thumbprint) if (Uri.IsHexDigit(ch)) clean.Append(char.ToUpperInvariant(ch));
             string tp = clean.ToString();
+            if (tp.Length != 40)
+                throw new ArgumentException("Certificate thumbprint must be 40 hexadecimal characters (SHA-1), got " + tp.Length.ToString(CultureInfo.InvariantCulture) + ".", nameof(thumbprint));
 
             X509Certificate2 withoutKey = null;
             foreach (var location in new[] { StoreLocation.CurrentUser, StoreLocation.LocalMachine })
@@ -270,7 +272,7 @@ namespace TeamsTransfer
                     var found = store.Certificates.Find(X509FindType.FindByThumbprint, tp, false);
                     foreach (var c in found)
                     {
-                        if (c.HasPrivateKey) return c;
+                        if (c.HasPrivateKey) { ValidateCertificateValidity(c, tp); return c; }
                         if (withoutKey == null) withoutKey = c;
                     }
                 }
@@ -280,10 +282,62 @@ namespace TeamsTransfer
             throw new InvalidOperationException("Certificate " + tp + " not found in CurrentUser\\My or LocalMachine\\My.");
         }
 
+        private static void ValidateCertificateValidity(X509Certificate2 cert, string label)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (cert.NotAfter.ToUniversalTime() < now)
+                throw new InvalidOperationException("Certificate " + label + " expired on " + cert.NotAfter.ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " UTC. Renew it and upload the new public certificate to the app registration.");
+            if (cert.NotBefore.ToUniversalTime() > now.AddMinutes(5))
+                throw new InvalidOperationException("Certificate " + label + " is not valid until " + cert.NotBefore.ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " UTC.");
+        }
+
+        /// <summary>Loads a PFX certificate file with EphemeralKeySet (private key is never persisted to disk).</summary>
+        public static X509Certificate2 LoadPfxCertificate(string pfxPath, SecureString password = null)
+        {
+            if (string.IsNullOrWhiteSpace(pfxPath)) throw new ArgumentException("CertificatePath is required", nameof(pfxPath));
+            if (!System.IO.File.Exists(pfxPath)) throw new System.IO.FileNotFoundException("Certificate file not found: " + pfxPath, pfxPath);
+            var flags = X509KeyStorageFlags.EphemeralKeySet;
+            X509Certificate2 cert = password != null
+                ? new X509Certificate2(pfxPath, password, flags)
+                : new X509Certificate2(pfxPath, (string)null, flags);
+            if (!cert.HasPrivateKey) { cert.Dispose(); throw new InvalidOperationException("Certificate file " + pfxPath + " has no private key."); }
+            ValidateCertificateValidity(cert, pfxPath);
+            return cert;
+        }
+
         public static CertificateTokenProvider FromThumbprint(string tenantId, string clientId, string thumbprint,
             GraphCloud cloud = GraphCloud.Global, HttpClient http = null)
         {
             return new CertificateTokenProvider(tenantId, clientId, FindCertificate(thumbprint), cloud, http);
+        }
+
+        public static CertificateTokenProvider FromPfx(string tenantId, string clientId, string pfxPath, SecureString password = null,
+            GraphCloud cloud = GraphCloud.Global, HttpClient http = null)
+        {
+            return new CertificateTokenProvider(tenantId, clientId, LoadPfxCertificate(pfxPath, password), cloud, http);
+        }
+
+        /// <summary>Decodes the application roles claim from a JWT access token without retaining the token.</summary>
+        public static string[] DecodeJwtRoles(string jwt)
+        {
+            if (string.IsNullOrWhiteSpace(jwt)) return new string[0];
+            string[] parts = jwt.Split('.');
+            if (parts.Length < 2) return new string[0];
+            string payload = parts[1].Replace('-', '+').Replace('_', '/');
+            int rem = payload.Length % 4;
+            if (rem > 0) payload += new string('=', 4 - rem);
+            byte[] bytes = Convert.FromBase64String(payload);
+            using (var doc = JsonDocument.Parse(bytes))
+            {
+                JsonElement roles;
+                if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("roles", out roles) && roles.ValueKind == JsonValueKind.Array)
+                {
+                    var list = new List<string>();
+                    foreach (var el in roles.EnumerateArray()) if (el.ValueKind == JsonValueKind.String) list.Add(el.GetString());
+                    return list.ToArray();
+                }
+            }
+            return new string[0];
         }
 
         public string CertificateThumbprint => _cert.Thumbprint;

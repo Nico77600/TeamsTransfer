@@ -4,6 +4,24 @@ All notable changes of Teams Transfer. Author: Nicolas Fabert (Nico77600). Versi
 a MAJOR version changes the command line or the configuration file, a MINOR version adds a feature,
 a PATCH version fixes a defect. The archive data format has its own version (`preview-v1`, see the reference guide, chapter 16).
 
+## 1.1.0 — 2026-12-01
+
+Requires PowerShell 7.6 or later. Every run keeps a job folder with its own report, and the console takes the native Windows look.
+
+### Added
+- **Jobs and reports**: every run, from the command line or the console, keeps a job folder under `<Output.Root>\jobs` with its events, its status and an HTML report with a timeline; `jobs\overview.html` lists all runs. Finished jobs older than `Jobs.RetentionDays` (90 by default) are removed.
+- **Command line**: `-ResumeJob`, `-RemoveJob`, `-KeepAwake`, `-JobId`, `-EventsFile`; `-PauseLot`, `-ResumeLot` and `-CloseLot` with `-Mode Status -Lot <name>`.
+- **Certificates from a PFX file** (`Source.CertificatePath`, `Target.CertificatePath`) and a check of the application permissions granted in the access token.
+- **Console**: a period picker for the export (all history, last months, between two dates), checks of this computer, continue a job, manage lots, keep the PC awake, pause, continue and force stop with an estimated end, links to all jobs, the user guide and the latest release.
+
+### Changed
+- **PowerShell 7.6 or later** (.NET 10): the console uses the native Windows Fluent look; the WPF-UI library is no longer shipped (about 6 MB smaller).
+- **Package integrity** works in a OneDrive folder and on CompactOS or deduplicated volumes, still refuses links and unknown reparse points, and is also checked by `Import-Module`.
+- **Sturdier engine**: waits requested by Microsoft Graph are capped, a stalled download is retried, the store is written with full durability during `-Mode Import -Apply`, and CSV reports never start a spreadsheet formula.
+- **Stricter input**: a date-only `-To` includes the whole day; a `-LotFile` may use commas or semicolons and all row errors are reported together; unknown configuration keys are refused.
+
+### Fixed
+- The console launcher checks for PowerShell 7.6 and the SQLite libraries; the Verify step command shows `-Apply` when it is ticked; the status bar shows every message; the window fits the screen.
 ## 1.0.2 — 2026-11-12
 
 New release published. Various syntax fixes, no new features.
@@ -72,4 +90,4 @@ The repository also holds a tag `v0.1.0`: the same feature set as a release cand
 - A chat whose members are all deleted or federated is not reachable app-only through a user listing.
 - `Archive` takes one user or one team per run. The product is English only.
 - A chat with a departed person is imported as a group chat with the service account ("Archived chat with ..."); ghost accounts are never members.
-- Windows x64, PowerShell 7.4 or later. The store must be on a local disk.
+- Windows x64, PowerShell 7.6 or later. The store must be on a local disk.

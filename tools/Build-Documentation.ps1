@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.6
 
 <#
 .SYNOPSIS
@@ -52,7 +52,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
     PowerShell pitfall: never name a variable $matches (every -match overwrites the automatic $Matches).
 #>
 [CmdletBinding()]
@@ -460,7 +460,7 @@ function New-Hero([string]$Lead, [string]$Content) {
     if ($meta.version) { $badgeList.Add("<span class=""badge badge-accent"">Version $(& $enc $meta.version)</span>") }
     if ($meta.updated) { $badgeList.Add("<span class=""badge"">$(Get-Icon 'calendar' 'icon-sm')Updated $(& $enc $meta.updated)</span>") }
     if ($meta.author) { $badgeList.Add("<span class=""badge"">$(Get-Icon 'user' 'icon-sm')$(& $enc $meta.author)</span>") }
-    $badgeList.Add("<span class=""badge"">$(Get-Icon 'terminal' 'icon-sm')PowerShell 7.4+</span>")
+    $badgeList.Add("<span class=""badge"">$(Get-Icon 'terminal' 'icon-sm')PowerShell 7.6+</span>")
     $badgeIcons = @{ windows = 'windows'; console = 'flow'; archive = 'folder'; offline = 'folder' }
     foreach ($b in ($meta.badges -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
         $icon = ($badgeIcons.Keys | Where-Object { $b -match [regex]::Escape($_) } | Select-Object -First 1)

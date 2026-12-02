@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     Takes the screenshots of the console for the user guide: starts the console in Demo mode, runs the pages in the order of the guided path,
@@ -29,7 +29,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
 
     This Script is a Personal project.
     It's provided "AS-IS". It's not an official Microsoft product so no support can be expected from Microsoft.
@@ -78,7 +78,7 @@ function Snap {
         (Get-TtgState).Ui["Theme$theme"].IsChecked = $true
         [void](Wait-TtgUi -MinimumMilliseconds $Settle)
         $path = Join-Path $OutDir ("console-{0}-{1}.png" -f $Name, $theme.ToLowerInvariant())
-        [void](Save-TtgWindowImage -Path $path)
+        [void](Save-TtgWindowImage -Path $path -NoLive)
         $shots.Add($path)
     }
     $null = Set-TtgTheme -Requested Light; (Get-TtgState).Ui.ThemeLight.IsChecked = $true

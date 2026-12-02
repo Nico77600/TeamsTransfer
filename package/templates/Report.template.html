@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">
+<title>Teams Transfer - Job report</title>
+<style>
+:root{color-scheme:light dark;--bg:#F7F4EF;--card:#FFFFFF;--line:#DEDEDE;--fg:#242424;--muted:#5C5C5C;--brand:#B11F4B;--brand-soft:rgba(177,31,75,.1);--ok:#16A34A;--ok-bg:#EAF7EE;--warn:#B45309;--warn-bg:#FFF7E8;--fail:#DC2626;--fail-bg:#FDECEC;--info-bg:#F0EEEA;--track:#E6E3DE}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#202020;--card:#2B2B2B;--line:#3D3D3D;--fg:#F5F5F5;--muted:#C5C5C5;--brand:#FD8EA1;--brand-soft:rgba(253,142,161,.18);--ok:#4ADE80;--ok-bg:rgba(74,222,128,.16);--warn:#FBBF24;--warn-bg:rgba(251,191,36,.16);--fail:#F87171;--fail-bg:rgba(248,113,113,.16);--info-bg:#2E2E2E;--track:#4A4A4A}}
+:root[data-theme=dark]{--bg:#202020;--card:#2B2B2B;--line:#3D3D3D;--fg:#F5F5F5;--muted:#C5C5C5;--brand:#FD8EA1;--brand-soft:rgba(253,142,161,.18);--ok:#4ADE80;--ok-bg:rgba(74,222,128,.16);--warn:#FBBF24;--warn-bg:rgba(251,191,36,.16);--fail:#F87171;--fail-bg:rgba(248,113,113,.16);--info-bg:#2E2E2E;--track:#4A4A4A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:24px 20px 40px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.kicker{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--brand)}
+h1{font-size:24px;margin:2px 0 4px}
+.sub{color:var(--muted);font-size:13px;margin:0}
+.pill{display:inline-flex;align-items:center;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;background:var(--info-bg);color:var(--muted)}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}.pill.warn{background:var(--warn-bg);color:var(--warn)}.pill.fail{background:var(--fail-bg);color:var(--fail)}.pill.brand{background:var(--brand-soft);color:var(--brand)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.kpis{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;min-width:140px;flex:1 1 150px}
+.kpi .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+.kpi .val{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600}
+td.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;word-break:break-all}
+.timeline-box{width:100%;overflow-x:auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+pre{margin:0;white-space:pre-wrap;background:var(--info-bg);padding:10px 12px;border-radius:8px;font:12px/1.45 Consolas,monospace}
+.theme-bar{display:flex;gap:6px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}
+.btn:hover{border-color:var(--brand)}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <div class="kicker">Teams Transfer · Job report</div>
+      <h1 id="title">Teams Transfer</h1>
+      <p class="sub" id="meta"></p>
+    </div>
+    <div class="theme-bar">
+      <span class="pill" id="statusPill"></span>
+      <button class="btn" id="themeBtn" type="button">Theme</button>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card" id="whyCard">
+    <h2>Summary</h2>
+    <p id="whyText" style="margin:0"></p>
+    <p id="nextWrap" class="hidden" style="margin:10px 0 0"><strong>Next step:</strong> <span class="mono" id="nextText"></span></p>
+  </div>
+
+  <div class="card hidden" id="timelineCard">
+    <h2>Chronology</h2>
+    <div class="timeline-box" id="timelineSvg"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--brand)"></span>Step</span>
+      <span><span class="dot" style="background:var(--warn)"></span>Microsoft wait (429/503)</span>
+      <span><span class="dot" style="background:var(--muted)"></span>PC sleep</span>
+      <span><span class="dot" style="background:var(--fail)"></span>Error</span>
+    </div>
+  </div>
+
+  <div class="card hidden" id="stepsCard">
+    <h2>Steps</h2>
+    <table><thead><tr><th>Step</th><th>State</th><th class="num">Duration</th><th>Detail</th></tr></thead><tbody id="stepsBody"></tbody></table>
+  </div>
+
+  <div class="card hidden" id="countsCard">
+    <h2>Counters</h2>
+    <table><thead><tr><th>Metric</th><th class="num">Value</th></tr></thead><tbody id="countsBody"></tbody></table>
+  </div>
+
+  <div class="card hidden" id="eventsCard">
+    <h2>Warnings, waits and errors</h2>
+    <table><thead><tr><th>Time</th><th>Type</th><th>Message</th></tr></thead><tbody id="eventsBody"></tbody></table>
+  </div>
+
+  <div class="card hidden" id="notesCard">
+    <h2>Notes</h2>
+    <pre id="notesText"></pre>
+  </div>
+</div>
+
+<script id="reportData" type="application/json">__REPORT_JSON__</script>
+<script>
+(function(){
+  const qs = new URLSearchParams(location.search);
+  const reqTheme = qs.get('theme');
+  if (reqTheme === 'light' || reqTheme === 'dark') document.documentElement.dataset.theme = reqTheme;
+  document.getElementById('themeBtn').addEventListener('click', function(){
+    const cur = document.documentElement.dataset.theme;
+    const isDark = cur === 'dark' || (!cur && matchMedia('(prefers-color-scheme:dark)').matches);
+    document.documentElement.dataset.theme = isDark ? 'light' : 'dark';
+  });
+
+  const data = JSON.parse(document.getElementById('reportData').textContent || '{}');
+  const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v == null ? '' : String(v); };
+  const el = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = String(txt); return n; };
+
+  setText('title', data.title || ('Teams Transfer - ' + (data.mode || 'Run')));
+  document.title = (data.title || 'Teams Transfer') + ' - Report';
+  const metaParts = [];
+  if (data.version) metaParts.push('v' + data.version);
+  if (data.startedLocal) metaParts.push(data.startedLocal);
+  if (data.durationText) metaParts.push('duration ' + data.durationText);
+  if (data.lot) metaParts.push('lot ' + data.lot);
+  if (data.store) metaParts.push('store ' + data.store);
+  setText('meta', metaParts.join(' · '));
+
+  const pill = document.getElementById('statusPill');
+  pill.textContent = data.statusLabel || data.state || 'Done';
+  pill.className = 'pill ' + (data.statusTone || 'brand');
+
+  setText('whyText', data.summary || 'Run completed.');
+  if (data.next) {
+    document.getElementById('nextWrap').classList.remove('hidden');
+    setText('nextText', data.next);
+  }
+
+  const kpis = document.getElementById('kpis');
+  (data.kpis || []).forEach(k => {
+    const box = el('div', 'kpi');
+    box.appendChild(el('div', 'lbl', k.label));
+    box.appendChild(el('div', 'val', k.value));
+    kpis.appendChild(box);
+  });
+
+  const counts = data.counts || [];
+  if (counts.length) {
+    document.getElementById('countsCard').classList.remove('hidden');
+    const tb = document.getElementById('countsBody');
+    counts.forEach(c => {
+      const tr = document.createElement('tr');
+      tr.appendChild(el('td', '', c.name));
+      tr.appendChild(el('td', 'num', c.value));
+      tb.appendChild(tr);
+    });
+  }
+
+  const steps = data.steps || [];
+  if (steps.length) {
+    document.getElementById('stepsCard').classList.remove('hidden');
+    const tb = document.getElementById('stepsBody');
+    steps.forEach(s => {
+      const tr = document.createElement('tr');
+      tr.appendChild(el('td', '', s.title || s.id));
+      tr.appendChild(el('td', '', s.state || ''));
+      tr.appendChild(el('td', 'num', s.duration || ''));
+      tr.appendChild(el('td', '', s.msg || ''));
+      tb.appendChild(tr);
+    });
+  }
+
+  const spans = data.timeline || [];
+  if (spans.length && data.totalSeconds > 0) {
+    document.getElementById('timelineCard').classList.remove('hidden');
+    const w = 960, rowH = 26, padL = 170, padR = 20, barW = w - padL - padR;
+    const h = Math.max(48, spans.length * rowH + 22);
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('height', String(h));
+    spans.forEach((sp, i) => {
+      const y = 8 + i * rowH;
+      const lbl = document.createElementNS(ns, 'text');
+      lbl.setAttribute('x', '0'); lbl.setAttribute('y', String(y + 15));
+      lbl.setAttribute('fill', 'currentColor'); lbl.setAttribute('font-size', '12');
+      lbl.textContent = (sp.label || '').slice(0, 26);
+      svg.appendChild(lbl);
+      const track = document.createElementNS(ns, 'rect');
+      track.setAttribute('x', String(padL)); track.setAttribute('y', String(y + 5));
+      track.setAttribute('width', String(barW)); track.setAttribute('height', '12'); track.setAttribute('rx', '4');
+      track.setAttribute('fill', 'var(--track)');
+      svg.appendChild(track);
+      const rx = padL + Math.max(0, Math.min(1, sp.start / data.totalSeconds)) * barW;
+      const rw = Math.max(4, Math.max(0, Math.min(1, (sp.end - sp.start) / data.totalSeconds)) * barW);
+      const bar = document.createElementNS(ns, 'rect');
+      bar.setAttribute('x', String(rx)); bar.setAttribute('y', String(y + 5));
+      bar.setAttribute('width', String(Math.min(rw, padL + barW - rx))); bar.setAttribute('height', '12'); bar.setAttribute('rx', '4');
+      const color = sp.kind === 'wait' ? 'var(--warn)' : sp.kind === 'slept' ? 'var(--muted)' : sp.kind === 'error' ? 'var(--fail)' : 'var(--brand)';
+      bar.setAttribute('fill', color);
+      svg.appendChild(bar);
+    });
+    document.getElementById('timelineSvg').appendChild(svg);
+  }
+
+  const events = data.notableEvents || [];
+  if (events.length) {
+    document.getElementById('eventsCard').classList.remove('hidden');
+    const tb = document.getElementById('eventsBody');
+    events.forEach(ev => {
+      const tr = document.createElement('tr');
+      tr.appendChild(el('td', 'mono', ev.time || ''));
+      tr.appendChild(el('td', '', ev.kind || ''));
+      tr.appendChild(el('td', '', ev.msg || ''));
+      tb.appendChild(tr);
+    });
+  }
+
+  if (data.notes && data.notes.length) {
+    document.getElementById('notesCard').classList.remove('hidden');
+    setText('notesText', data.notes.join('\n'));
+  }
+})();
+</script>
+</body>
+</html>

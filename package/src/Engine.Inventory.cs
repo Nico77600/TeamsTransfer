@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: shared work helpers + tenant inventory
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  WHAT THIS FILE HOLDS
 //    - small shared helpers of the export engine (Engine.Export.cs uses them too): StopControl (stop file / hook),
@@ -46,18 +46,32 @@ namespace TeamsTransfer
 {
     #region Shared helpers
 
-    /// <summary>Cooperative stop: a manual request, a hook and/or a stop file. Checked between units of work and between pages.</summary>
-    public sealed class StopControl
+    /// <summary>Cooperative stop: a manual request, a hook and/or a stop file. Checked between units of work and between pages; also exposes a CancellationToken.</summary>
+    public sealed class StopControl : IDisposable
     {
         private volatile bool _requested;
         private long _lastFileCheckTicks;
         private volatile bool _lastFileResult;
+        private readonly CancellationTokenSource _cts = new CancellationTokenSource();
+        private Timer _timer;
         public Func<bool> Hook { get; set; }
         public string StopFile { get; set; }
         /// <summary>Minimum delay between two probes of the stop file.</summary>
         public TimeSpan FileCheckInterval { get; set; } = TimeSpan.FromMilliseconds(500);
+        public CancellationToken Token => _cts.Token;
 
-        public void Request() { _requested = true; }
+        public void StartWatching()
+        {
+            if (_timer != null || (string.IsNullOrEmpty(StopFile) && Hook == null)) return;
+            int ms = Math.Max(200, (int)FileCheckInterval.TotalMilliseconds);
+            _timer = new Timer(_ => { try { var ignored = IsRequested; } catch { } }, null, ms, ms);
+        }
+
+        public void Request()
+        {
+            _requested = true;
+            try { if (!_cts.IsCancellationRequested) _cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
         public bool IsRequested
         {
             get
@@ -66,7 +80,7 @@ namespace TeamsTransfer
                 var h = Hook;
                 if (h != null)
                 {
-                    try { if (h()) { _requested = true; return true; } } catch (Exception) { }
+                    try { if (h()) { Request(); return true; } } catch (Exception) { }
                 }
                 var f = StopFile;
                 if (!string.IsNullOrEmpty(f))
@@ -78,10 +92,16 @@ namespace TeamsTransfer
                         Interlocked.Exchange(ref _lastFileCheckTicks, now == 0 ? 1 : now);
                         try { _lastFileResult = File.Exists(f); } catch (Exception) { _lastFileResult = false; }
                     }
-                    if (_lastFileResult) { _requested = true; return true; }
+                    if (_lastFileResult) { Request(); return true; }
                 }
                 return false;
             }
+        }
+        public void Dispose()
+        {
+            var t = Interlocked.Exchange(ref _timer, null);
+            if (t != null) t.Dispose();
+            _cts.Dispose();
         }
         public static bool Stopped(StopControl s) { return s != null && s.IsRequested; }
     }

@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 7.6
 <#
 .SYNOPSIS
     CI only. Runs the existing package builder (tools\Build-Package.ps1) on a disposable copy and extracts the unsigned development ZIP into -Destination.

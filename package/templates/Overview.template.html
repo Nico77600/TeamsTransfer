@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">
+<title>Teams Transfer - All jobs</title>
+<style>
+:root{color-scheme:light dark;--bg:#F7F4EF;--card:#FFFFFF;--line:#DEDEDE;--fg:#242424;--muted:#5C5C5C;--brand:#B11F4B;--brand-soft:rgba(177,31,75,.1);--ok:#16A34A;--ok-bg:#EAF7EE;--warn:#B45309;--warn-bg:#FFF7E8;--fail:#DC2626;--fail-bg:#FDECEC;--info-bg:#F0EEEA}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#202020;--card:#2B2B2B;--line:#3D3D3D;--fg:#F5F5F5;--muted:#C5C5C5;--brand:#FD8EA1;--brand-soft:rgba(253,142,161,.18);--ok:#4ADE80;--ok-bg:rgba(74,222,128,.16);--warn:#FBBF24;--warn-bg:rgba(251,191,36,.16);--fail:#F87171;--fail-bg:rgba(248,113,113,.16);--info-bg:#2E2E2E}}
+:root[data-theme=dark]{--bg:#202020;--card:#2B2B2B;--line:#3D3D3D;--fg:#F5F5F5;--muted:#C5C5C5;--brand:#FD8EA1;--brand-soft:rgba(253,142,161,.18);--ok:#4ADE80;--ok-bg:rgba(74,222,128,.16);--warn:#FBBF24;--warn-bg:rgba(251,191,36,.16);--fail:#F87171;--fail-bg:rgba(248,113,113,.16);--info-bg:#2E2E2E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 20px 40px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.kicker{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--brand)}
+h1{font-size:24px;margin:2px 0 4px}
+.sub{color:var(--muted);font-size:13px;margin:0}
+.kpis{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;min-width:150px;flex:1 1 160px}
+.kpi .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+.kpi .val{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.chip,.btn{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer}
+.chip.active{background:var(--brand-soft);border-color:var(--brand);color:var(--brand);font-weight:600}
+.search{margin-left:auto;min-width:240px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);font:inherit}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:600;background:var(--info-bg);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}.pill.warn{background:var(--warn-bg);color:var(--warn)}.pill.fail{background:var(--fail-bg);color:var(--fail)}.pill.brand{background:var(--brand-soft);color:var(--brand)}
+a{color:var(--brand);text-decoration:none;font-weight:600}a:hover{text-decoration:underline}
+.muted{color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <div class="kicker">Teams Transfer · Jobs overview</div>
+      <h1>All jobs</h1>
+      <p class="sub" id="meta"></p>
+    </div>
+    <button class="btn" id="themeBtn" type="button">Theme</button>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="bar">
+    <button class="chip active" data-filter="all" type="button">All</button>
+    <button class="chip" data-filter="unfinished" type="button">Unfinished / Attention</button>
+    <button class="chip" data-filter="complete" type="button">Finished</button>
+    <input class="search" id="searchBox" type="search" placeholder="Filter by mode, lot, job or status...">
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>Job</th><th>Mode / Lot</th><th>Status</th><th>Detail</th><th>Updated</th><th>Report</th></tr></thead>
+      <tbody id="jobsBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script id="overviewData" type="application/json">__OVERVIEW_JSON__</script>
+<script>
+(function(){
+  const qs = new URLSearchParams(location.search);
+  const reqTheme = qs.get('theme');
+  if (reqTheme === 'light' || reqTheme === 'dark') document.documentElement.dataset.theme = reqTheme;
+  document.getElementById('themeBtn').addEventListener('click', function(){
+    const cur = document.documentElement.dataset.theme;
+    const isDark = cur === 'dark' || (!cur && matchMedia('(prefers-color-scheme:dark)').matches);
+    document.documentElement.dataset.theme = isDark ? 'light' : 'dark';
+  });
+
+  const data = JSON.parse(document.getElementById('overviewData').textContent || '{}');
+  const el = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = String(txt); return n; };
+  document.getElementById('meta').textContent = 'Generated ' + (data.generatedLocal || '') + (data.outRoot ? ' · ' + data.outRoot : '');
+
+  const jobs = data.jobs || [];
+  const unfinishedCount = jobs.filter(j => !j.isComplete).length;
+  const finishedCount = jobs.length - unfinishedCount;
+  const errorCount = jobs.filter(j => j.tone === 'fail').length;
+  const kpis = document.getElementById('kpis');
+  [['Total jobs', jobs.length], ['Unfinished / attention', unfinishedCount], ['Finished', finishedCount], ['With errors', errorCount]].forEach(pair => {
+    const box = el('div', 'kpi');
+    box.appendChild(el('div', 'lbl', pair[0]));
+    box.appendChild(el('div', 'val', pair[1]));
+    kpis.appendChild(box);
+  });
+
+  let filter = 'all';
+  let query = '';
+  const body = document.getElementById('jobsBody');
+
+  function render() {
+    body.textContent = '';
+    const rows = jobs.filter(j => {
+      if (filter === 'unfinished' && j.isComplete) return false;
+      if (filter === 'complete' && !j.isComplete) return false;
+      if (query) {
+        const hay = ((j.name || '') + ' ' + (j.mode || '') + ' ' + (j.lot || '') + ' ' + (j.why || '') + ' ' + (j.progress || '')).toLowerCase();
+        if (hay.indexOf(query) < 0) return false;
+      }
+      return true;
+    });
+    if (!rows.length) {
+      const tr = document.createElement('tr');
+      const td = el('td', 'muted', 'No job matches this filter.');
+      td.colSpan = 6;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    rows.forEach(j => {
+      const tr = document.createElement('tr');
+      const tdName = document.createElement('td');
+      tdName.appendChild(el('div', '', j.title || j.name));
+      tdName.appendChild(el('div', 'muted', j.name));
+      tr.appendChild(tdName);
+      tr.appendChild(el('td', '', (j.mode || '') + (j.lot ? ' · ' + j.lot : '')));
+      const tdSt = document.createElement('td');
+      tdSt.appendChild(el('span', 'pill ' + (j.tone || 'brand'), j.label || j.state));
+      tr.appendChild(tdSt);
+      const tdDet = document.createElement('td');
+      tdDet.appendChild(el('div', '', j.why || ''));
+      if (j.progress) tdDet.appendChild(el('div', 'muted', j.progress));
+      tr.appendChild(tdDet);
+      tr.appendChild(el('td', 'muted', j.updatedLocal || ''));
+      const tdLink = document.createElement('td');
+      if (j.link) {
+        const a = el('a', '', j.linkLabel || 'Open');
+        a.href = j.link;
+        tdLink.appendChild(a);
+      } else {
+        tdLink.appendChild(el('span', 'muted', '-'));
+      }
+      tr.appendChild(tdLink);
+      body.appendChild(tr);
+    });
+  }
+
+  document.querySelectorAll('.chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.chip').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      filter = btn.dataset.filter;
+      render();
+    });
+  });
+  document.getElementById('searchBox').addEventListener('input', e => {
+    query = (e.target.value || '').trim().toLowerCase();
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

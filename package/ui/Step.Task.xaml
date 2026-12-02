@@ -1,6 +1,5 @@
 <ScrollViewer xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
   <StackPanel Margin="0,0,10,12">
     <TextBlock Text="What do you want to do?" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -12,9 +11,43 @@
         <TextBlock x:Name="ScopeTitle" Text="On what?" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
         <StackPanel x:Name="ScopeChoices" Orientation="Horizontal" Margin="0,8,0,10" />
         <WrapPanel x:Name="ScopeFields" Orientation="Horizontal" />
+
+        <!-- Period selector (Export and Browse): All, Last N months, or Between two dates with DatePickers -->
+        <StackPanel x:Name="PeriodPanel" Visibility="Collapsed" Margin="0,8,0,4">
+          <TextBlock Text="Period" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
+          <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <RadioButton x:Name="PeriodAll" Content="All history" GroupName="TmtPeriod" IsChecked="True" Style="{DynamicResource TtSeg}" Margin="0,0,6,4" AutomationProperties.Name="Period: all history" />
+            <RadioButton x:Name="PeriodMonths" Content="Last months" GroupName="TmtPeriod" Style="{DynamicResource TtSeg}" Margin="0,0,6,4" AutomationProperties.Name="Period: last N months" />
+            <RadioButton x:Name="PeriodDates" Content="Between two dates" GroupName="TmtPeriod" Style="{DynamicResource TtSeg}" Margin="0,0,12,4" AutomationProperties.Name="Period: between two dates" />
+            <StackPanel x:Name="PeriodMonthsPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,12,4">
+              <TextBox x:Name="PeriodMonthsBox" Width="70" Text="24" VerticalAlignment="Center" AutomationProperties.Name="Number of months" />
+              <TextBlock Text="months (1 to 600)" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel x:Name="PeriodDatesPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,0,4">
+              <TextBlock Text="From" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+              <DatePicker x:Name="PeriodFromPicker" Width="135" VerticalAlignment="Center" AutomationProperties.Name="Start date" />
+              <TextBlock Text="To (inclusive)" FontSize="12" Margin="10,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+              <DatePicker x:Name="PeriodToPicker" Width="135" VerticalAlignment="Center" AutomationProperties.Name="End date" />
+            </StackPanel>
+          </WrapPanel>
+        </StackPanel>
+
         <Expander x:Name="MoreExpander" Header="More options" Margin="0,6,0,0">
           <WrapPanel x:Name="MoreFields" Orientation="Horizontal" Margin="0,8,0,0" />
         </Expander>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="LotActionsCard" Visibility="Collapsed" Margin="0,12,0,0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1" CornerRadius="10" Padding="16,12">
+      <StackPanel>
+        <TextBlock Text="LOT LIFECYCLE" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        <WrapPanel Margin="0,6,0,0" VerticalAlignment="Center">
+          <ComboBox x:Name="LotActionsCombo" Width="220" Margin="0,0,10,4" AutomationProperties.Name="Lot to manage" />
+          <Button x:Name="LotPauseBtn" Content="Pause lot" Padding="12,5" Margin="0,0,8,4" />
+          <Button x:Name="LotResumeBtn" Content="Resume lot" Padding="12,5" Margin="0,0,8,4" />
+          <Button x:Name="LotCloseBtn" Content="Close verified lot" Padding="12,5" Margin="0,0,8,4" />
+        </WrapPanel>
       </StackPanel>
     </Border>
 
@@ -32,6 +65,26 @@
           <TextBlock x:Name="WillHappenText" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         </StackPanel>
       </Grid>
+    </Border>
+
+    <Border x:Name="ContinueJobsCard" Visibility="Collapsed" Margin="0,12,0,0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1" CornerRadius="10" Padding="18,14" AutomationProperties.Name="Continue a job">
+      <StackPanel>
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="Continue or manage a job" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+          <Button x:Name="JobsAllButton" Grid.Column="1" Content="All jobs (HTML)" Padding="10,4" FontSize="12" />
+        </Grid>
+        <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+          <StackPanel x:Name="JobsUnfinishedHost" />
+        </ScrollViewer>
+        <Expander x:Name="JobsFinishedExpander" Header="Finished" Visibility="Collapsed" Margin="0,8,0,0">
+          <StackPanel x:Name="JobsFinishedHost" Margin="0,6,0,0" />
+        </Expander>
+      </StackPanel>
     </Border>
   </StackPanel>
 </ScrollViewer>

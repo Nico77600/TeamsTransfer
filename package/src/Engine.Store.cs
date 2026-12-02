@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: local store (messages, content, catalog of users/conversations/files)
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  Why this file exists:
 //    1 to 3 billion messages cannot live in one SQLite file, in one JSON file per message, or in memory. The store
@@ -248,13 +248,14 @@ namespace TeamsTransfer
             try { foreach (var f in Directory.EnumerateFiles(Path.Combine(_contentRoot, "tmp"))) { try { File.Delete(f); } catch { } } } catch { }
         }
 
-        SqliteConnection OpenConn(string path, bool readOnly, int cacheKb)
+        SqliteConnection OpenConn(string path, bool readOnly, int cacheKb, bool fullSync = false)
         {
             var c = new SqliteConnection("Data Source=" + path + ";Pooling=False;Default Timeout=30" + (readOnly ? ";Mode=ReadOnly" : ""));
             c.Open();
             if (!readOnly)
             {
-                Exec(c, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-" + cacheKb.ToString(CultureInfo.InvariantCulture) + ";");
+                string sync = fullSync ? "FULL" : "NORMAL";
+                Exec(c, "PRAGMA journal_mode=WAL; PRAGMA synchronous=" + sync + "; PRAGMA foreign_keys=ON; PRAGMA wal_autocheckpoint=2000; PRAGMA journal_size_limit=67108864; PRAGMA busy_timeout=30000; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-" + cacheKb.ToString(CultureInfo.InvariantCulture) + ";");
             }
             return c;
         }
@@ -267,7 +268,7 @@ namespace TeamsTransfer
                 CheckPartitionCount();
                 return;
             }
-            _cat = OpenConn(_catalogPath, false, 8192);
+            _cat = OpenConn(_catalogPath, false, 8192, false);
             Exec(_cat, CatalogSchemaSql + WorkSchemaSql);
             lock (_catLock)
             {
@@ -281,6 +282,13 @@ namespace TeamsTransfer
                 }
                 else CheckPartitionCount();
             }
+        }
+
+        /// <summary>Switches catalog.db between synchronous=FULL (import journal durability) and NORMAL (bulk export throughput).</summary>
+        public void SetCatalogSynchronousFull(bool full)
+        {
+            if (_o.ReadOnly || _cat == null) return;
+            lock (_catLock) { Exec(_cat, full ? "PRAGMA synchronous=FULL;" : "PRAGMA synchronous=NORMAL;"); }
         }
 
         void CheckPartitionCount()

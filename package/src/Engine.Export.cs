@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: export (messages, hosted contents, file references) and Files stage
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  STRATEGIES
 //    U  per user  : GET /users/{id}/chats/getAllMessages?model=B&$filter=lastModifiedDateTime gt .. and lt ..

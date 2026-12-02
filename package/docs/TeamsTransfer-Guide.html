@@ -165,13 +165,13 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 }
 </style></head><body>
 <a class="skip" href="#content">Skip to the content</a>
-<aside><div class="brand"><div class="brand-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-3 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-3-3h-4a2 2 0 0 1-2-2v-1"/></svg></div><div><div class="brand-name">Teams Transfer</div><div class="brand-sub">Reference guide · v1.0.2</div></div></div>
+<aside><div class="brand"><div class="brand-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-3 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-3-3h-4a2 2 0 0 1-2-2v-1"/></svg></div><div><div class="brand-name">Teams Transfer</div><div class="brand-sub">Reference guide · v1.1.0</div></div></div>
 <nav aria-label="Contents"><div class="nav-part">Part I <span>Understand</span></div><a href="#scope-and-principles" data-target="scope-and-principles"><span class="nav-badge">1</span><span class="nav-text">Scope and principles</span></a><a href="#architecture" data-target="architecture"><span class="nav-badge">2</span><span class="nav-text">Architecture</span></a><div class="nav-part">Part II <span>Set up</span></div><a href="#installation-and-package-integrity" data-target="installation-and-package-integrity"><span class="nav-badge">3</span><span class="nav-text">Installation and package integrity</span></a><a href="#configuration" data-target="configuration"><span class="nav-badge">4</span><span class="nav-text">Configuration</span></a><a href="#minimum-permissions-per-mode" data-target="minimum-permissions-per-mode"><span class="nav-badge">5</span><span class="nav-text">Minimum permissions per mode</span></a><a href="#graph-endpoints-limits-and-throttling" data-target="graph-endpoints-limits-and-throttling"><span class="nav-badge">6</span><span class="nav-text">Graph endpoints, limits and throttling</span></a><div class="nav-part">Part III <span>Use</span></div><a href="#modes-and-parameters" data-target="modes-and-parameters"><span class="nav-badge">7</span><span class="nav-text">Modes and parameters</span></a><a href="#exit-codes-log-reports-and-the-console-output" data-target="exit-codes-log-reports-and-the-console-output"><span class="nav-badge">8</span><span class="nav-text">Exit codes, log, reports and the console output</span></a><a href="#the-store-layout-and-safety" data-target="the-store-layout-and-safety"><span class="nav-badge">9</span><span class="nav-text">The store: layout and safety</span></a><a href="#lots-waves-and-the-life-cycle" data-target="lots-waves-and-the-life-cycle"><span class="nav-badge">10</span><span class="nav-text">Lots, waves and the life cycle</span></a><a href="#the-import-journal-and-idempotency" data-target="the-import-journal-and-idempotency"><span class="nav-badge">11</span><span class="nav-text">The import journal and idempotency</span></a><a href="#identity-mapping-and-ghost-accounts" data-target="identity-mapping-and-ghost-accounts"><span class="nav-badge">12</span><span class="nav-text">Identity mapping and ghost accounts</span></a><a href="#file-copy" data-target="file-copy"><span class="nav-badge">13</span><span class="nav-text">File copy</span></a><a href="#the-import" data-target="the-import"><span class="nav-badge">14</span><span class="nav-text">The import</span></a><a href="#verification" data-target="verification"><span class="nav-badge">15</span><span class="nav-text">Verification</span></a><a href="#the-archive" data-target="the-archive"><span class="nav-badge">16</span><span class="nav-text">The archive</span></a><a href="#the-console" data-target="the-console"><span class="nav-badge">17</span><span class="nav-text">The console</span></a><div class="nav-part">Part IV <span>Maintain</span></div><a href="#troubleshooting" data-target="troubleshooting"><span class="nav-badge">18</span><span class="nav-text">Troubleshooting</span></a><a href="#known-limits" data-target="known-limits"><span class="nav-badge">19</span><span class="nav-text">Known limits</span></a><a href="#change-log" data-target="change-log"><span class="nav-badge">20</span><span class="nav-text">Change log</span></a><a href="#annex-a-certificates-and-app-registrations-for-engineers" data-target="annex-a-certificates-and-app-registrations-for-engineers"><span class="nav-badge">A</span><span class="nav-text">Certificates and app registrations for engineers</span></a><a href="#annex-b-csv-formats" data-target="annex-b-csv-formats"><span class="nav-badge">B</span><span class="nav-text">CSV formats</span></a><a href="#annex-c-third-party-components" data-target="annex-c-third-party-components"><span class="nav-badge">C</span><span class="nav-text">Third-party components</span></a><a href="#annex-d-release-procedure" data-target="annex-d-release-procedure"><span class="nav-badge">D</span><span class="nav-text">Release procedure</span></a></nav></aside>
-<main id="content"><header class="hero" id="top"><div class="hero-top"><div class="hero-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-3 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-3-3h-4a2 2 0 0 1-2-2v-1"/></svg></div><div><div class="eyebrow">Reference guide</div><h1>Teams Transfer</h1></div><button type="button" id="theme" class="ghost" title="Light / dark" aria-label="Switch between light and dark theme"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button></div><div class="badges"><span class="badge badge-accent">Version 1.0.2</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Updated 2026-11-10</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nicolas Fabert</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>PowerShell 7.4+</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>Windows x64</span><span class="badge">Microsoft Graph</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Preview before every write</span></div><p class="lead">For the engineer who installs, runs, schedules and troubleshoots the tool. The plain, step-by-step version is the <a href="TeamsTransfer-UserGuide.html">user guide</a> (file <code>TeamsTransfer-UserGuide.html</code>, same <code>docs</code> folder). Everything here is derived from the code of version 1.0.2 and from measurements made on real tenants; a statement that comes from a measurement and not from the code is marked <em>(lab)</em>.</p>
+<main id="content"><header class="hero" id="top"><div class="hero-top"><div class="hero-logo"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-3 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v3l-3-3h-4a2 2 0 0 1-2-2v-1"/></svg></div><div><div class="eyebrow">Reference guide</div><h1>Teams Transfer</h1></div><button type="button" id="theme" class="ghost" title="Light / dark" aria-label="Switch between light and dark theme"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button></div><div class="badges"><span class="badge badge-accent">Version 1.1.0</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Updated 2026-12-01</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nicolas Fabert</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>PowerShell 7.6+</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>Windows x64</span><span class="badge">Microsoft Graph</span><span class="badge"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Preview before every write</span></div><p class="lead">For the engineer who installs, runs, schedules and troubleshoots the tool. The plain, step-by-step version is the <a href="TeamsTransfer-UserGuide.html">user guide</a> (file <code>TeamsTransfer-UserGuide.html</code>, same <code>docs</code> folder). Everything here is derived from the code of version 1.1.0 and from measurements made on real tenants; a statement that comes from a measurement and not from the code is marked <em>(lab)</em>.</p>
 <div class="markdown-alert markdown-alert-important">
 <p class="markdown-alert-title"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/><path d="M12 7.5v3.5M12 13.3v.4"/></svg>Important</p>
 <p>Files downloaded from the Internet may be blocked by Windows and fail to run. Check the publisher first (<code>Invoke-TeamsTransfer.ps1</code>, Properties, Digital Signatures: <code>Nicolas Fabert</code>), then unblock the extracted folder:</p>
-<div class="code"><div class="code-head"><span>PowerShell</span><button type="button" class="copy"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div><pre><code>Get-ChildItem &quot;D:\Tools\TeamsTransfer-1.0.2&quot; -Recurse -File -Force | Unblock-File
+<div class="code"><div class="code-head"><span>PowerShell</span><button type="button" class="copy"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy</span></button></div><pre><code>Get-ChildItem &quot;D:\Tools\TeamsTransfer-1.1.0&quot; -Recurse -File -Force | Unblock-File
 </code></pre></div>
 </div>
 </header><div class="part" id="part-i-understand"><span class="part-label">Part I</span><span class="part-name">Understand</span></div>
@@ -242,7 +242,7 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 </tr>
 <tr>
 <td><strong>Module</strong> <code>TeamsTransfer.psm1</code> and its parts</td>
-<td><code>TeamsTransfer.Console.ps1</code> (colours, icons, banner, steps, log, end card), <code>.Export.ps1</code> (configuration, Graph client, inventory, assess, export, files, archive helpers), <code>.Archive.ps1</code>, <code>.Plan.ps1</code>, <code>.Import.ps1</code> (ghosts, file copy, import), <code>.Verify.ps1</code> (verify, lot reports). Each function has its comment-based help.</td>
+<td><code>TeamsTransfer.Console.ps1</code> (colours, icons, banner, steps, log, end card), <code>.Export.ps1</code> (configuration, Graph client, inventory, assess, export, files, archive helpers), <code>.Archive.ps1</code>, <code>.Plan.ps1</code>, <code>.Import.ps1</code> (ghosts, file copy, import), <code>.Verify.ps1</code> (verify, lot reports), <code>.Jobs.ps1</code> (structured job folders, resume, delete, retention, keep-awake), <code>.Report.ps1</code> (job HTML report with SVG timeline and all-jobs overview). Each function has its comment-based help.</td>
 </tr>
 <tr>
 <td><strong>Engine</strong> <code>src\Engine.*.cs</code></td>
@@ -250,15 +250,15 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 </tr>
 <tr>
 <td><strong>Libraries</strong> <code>lib\</code></td>
-<td><code>Microsoft.Data.Sqlite</code> and SQLitePCLRaw with the native <code>e_sqlite3</code> for <code>win-x64</code> and <code>win-arm64</code>; for the console, WPF-UI and the WebView2 SDK. Pinned in <code>dependency-lock.json</code>.</td>
+<td><code>Microsoft.Data.Sqlite</code> and SQLitePCLRaw with the native <code>e_sqlite3</code> for <code>win-x64</code> and <code>win-arm64</code>; for the console, the WebView2 SDK. Pinned in <code>dependency-lock.json</code>.</td>
 </tr>
 <tr>
 <td><strong>Console</strong> <code>TeamsTransfer.Gui*.ps1</code>, <code>ui\*.xaml</code></td>
-<td>WPF-UI Fluent window over the same module functions. Jobs run in background runspaces.</td>
+<td>Native .NET 10 WPF Fluent window over the same module functions. Jobs run in background runspaces.</td>
 </tr>
 <tr>
-<td><strong>Archive template</strong> <code>templates\Archive.template.*</code></td>
-<td>The viewer page (HTML and JavaScript, no library, no network).</td>
+<td><strong>Templates</strong> <code>templates\*</code></td>
+<td>The offline archive page (<code>Archive.template.html</code>, <code>Archive.template.js</code>), job report (<code>Report.template.html</code>) and all-jobs overview (<code>Overview.template.html</code>).</td>
 </tr>
 </tbody>
 </table></div>
@@ -322,6 +322,10 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <tr>
 <td><code>Engine.Preview.cs</code></td>
 <td>The offline archive generator.</td>
+</tr>
+<tr>
+<td><code>Engine.Events.cs</code></td>
+<td>Structured JSONL event log (<code>EventLog</code>, <code>EventTail</code>) and Windows idle-sleep lock (<code>AwakeKeeper</code>).</td>
 </tr>
 <tr>
 <td><code>Engine.Contracts.cs</code></td>
@@ -412,14 +416,14 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <section class="section" id="installation-and-package-integrity"><div class="section-head"><div class="section-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></svg></div><div><div class="section-eyebrow">Chapter 3</div><h2>Installation and package integrity</h2></div></div><div class="section-body">
 <h3 id="requirements">Requirements</h3>
 <ul>
-<li>Windows x64 (the native SQLite and WebView2 loaders for <code>win-arm64</code> are in <code>lib\</code>, but only x64 is tested), PowerShell 7.4 or later. <code>#Requires -Version 7.4</code>; Windows PowerShell 5.1 is refused.</li>
+<li>Windows x64 (the native SQLite and WebView2 loaders for <code>win-arm64</code> are in <code>lib\</code>, but only x64 is tested), PowerShell 7.6 or later. <code>#Requires -Version 7.6</code>; Windows PowerShell 5.1 is refused.</li>
 <li>For the console: the Microsoft Edge WebView2 <strong>runtime</strong> (not redistributed). Without it the Explorer shows a message and everything else works.</li>
 <li>A <strong>local disk</strong> for the store, outside the package folder.</li>
 <li>Per side an app registration with a certificate (chapter 5; the plain steps are in the user guide, chapter 2).</li>
 </ul>
-<p><code>Start-TeamsTransferConsole.cmd</code> uses <code>powershell\pwsh.exe</code> next to it when that folder exists and <code>pwsh.exe</code> from the PATH otherwise; it checks the package files, passes <code>-DevelopmentMode</code> itself when there is no <code>PackageIntegrity.psd1</code>, and forwards extra arguments (for example <code>-Demo</code>).</p>
+<p><code>Start-TeamsTransferConsole.cmd</code> uses <code>powershell\pwsh.exe</code> next to it when that folder exists and <code>pwsh.exe</code> from the PATH otherwise; it verifies PowerShell 7.6+ and the package SQLite libraries, and forwards extra arguments (for example <code>-Demo</code> or <code>-DevelopmentMode</code>).</p>
 <h3 id="package-integrity">Package integrity</h3>
-<p><code>Invoke-TeamsTransfer.ps1</code> verifies the package <strong>before any of its code runs</strong>: <code>src\Test-PackageIntegrity.ps1</code> checks <code>PackageIntegrity.psd1</code>, the SHA256 of every file of the package. A missing, changed, unlisted, duplicated or reparse-point file fails closed. There are three states, always announced:</p>
+<p><code>Invoke-TeamsTransfer.ps1</code> and <code>TeamsTransfer.psm1</code> verify the package <strong>before any of its code runs</strong>: <code>src\Test-PackageIntegrity.ps1</code> checks <code>PackageIntegrity.psd1</code> and the SHA256 of every protected file of the package. A missing, changed, unlisted, duplicated or symbolic-link/junction file fails closed. Benign Windows file-system reparse tags (OneDrive cloud files, CompactOS/WOF and NTFS Deduplication) are allowed; if a OneDrive file is cloud-only and offline, the verifier names it and advises marking the package folder <em>Always keep on this device</em>. There are three states, always announced:</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -497,7 +501,12 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <tr>
 <td><code>Source.CertificateThumbprint</code>, <code>Target.CertificateThumbprint</code></td>
 <td>empty</td>
-<td>Thumbprint of a certificate with its private key in <code>Cert:\CurrentUser\My</code> or <code>Cert:\LocalMachine\My</code>. The key must be RSA.</td>
+<td>40-hex thumbprint of a certificate with its private key in <code>Cert:\CurrentUser\My</code> or <code>Cert:\LocalMachine\My</code>. The key must be RSA and within its validity period.</td>
+</tr>
+<tr>
+<td><code>Source.CertificatePath</code>, <code>Target.CertificatePath</code></td>
+<td>empty</td>
+<td>Optional path to a <code>.pfx</code> file (loaded with ephemeral keys) when the certificate is not stored in <code>Cert:\</code>.</td>
 </tr>
 <tr>
 <td><code>Target.ServiceAccountUserId</code></td>
@@ -520,9 +529,19 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <td>Upper bound of the backoff.</td>
 </tr>
 <tr>
+<td><code>Graph.MaxRetryAfterSeconds</code></td>
+<td><code>600</code></td>
+<td>Upper bound applied to a server <code>Retry-After</code> delay so a bad header cannot stall a run.</td>
+</tr>
+<tr>
 <td><code>Graph.RequestTimeoutSeconds</code></td>
 <td><code>300</code></td>
-<td>Timeout of one request.</td>
+<td>Timeout of one request (upload timeouts also scale with payload size).</td>
+</tr>
+<tr>
+<td><code>Graph.ReadInactivitySeconds</code></td>
+<td><code>120</code></td>
+<td>Maximum silent gap while streaming a download before aborting and retrying.</td>
 </tr>
 <tr>
 <td><code>Graph.ExportModel</code></td>
@@ -582,15 +601,21 @@ footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--cp-bor
 <tr>
 <td><code>Output.Root</code></td>
 <td><code>.\out</code></td>
-<td>Parent of <code>logs\</code>, <code>reports\</code> and the default <code>store\</code>. A relative path is resolved against the <strong>parent folder of the package</strong> (<code>&lt;parent&gt;\out</code> next to <code>package\</code>), never the current folder and never inside the package. The banner shows it on its <code>OutFolder</code> line.</td>
+<td>Parent of <code>logs\</code>, <code>reports\</code>, <code>jobs\</code> and the default <code>store\</code>. A relative path is resolved against the <strong>parent folder of the package</strong> (<code>&lt;parent&gt;\out</code> next to <code>package\</code>), never the current folder and never inside the package. The banner shows it on its <code>OutFolder</code> line.</td>
 </tr>
 <tr>
 <td><code>Logging.RetentionDays</code></td>
 <td><code>14</code></td>
 <td><code>TeamsTransfer_*.log</code> files older than this are deleted when a run starts.</td>
 </tr>
+<tr>
+<td><code>Jobs.RetentionDays</code></td>
+<td><code>90</code></td>
+<td>Finished job folders under <code>&lt;Output.Root&gt;\jobs\</code> older than this are deleted at the start of a run; running or unfinished jobs are kept.</td>
+</tr>
 </tbody>
 </table></div>
+<p>Unknown configuration sections or keys are refused when the configuration file is loaded.</p>
 <p><strong>Environment variables:</strong> <code>TEAMSTRANSFER_LOG_FOLDER</code> (default log folder), <code>TEAMSTRANSFER_LOCAL_CONFIG</code> (the local layer), <code>TMT_ICONS</code> (<code>Emoji</code>, <code>Symbols</code> or <code>Ascii</code>), <code>NO_COLOR</code> (no colour). The console stores its own settings (theme, store, recent stores) in <code>%LOCALAPPDATA%\TeamsTransfer\console-settings.json</code>.</p>
 <div class="markdown-alert markdown-alert-note">
 <p class="markdown-alert-title"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Note</p>
@@ -1160,6 +1185,26 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 <td>When this file exists the job stops like Ctrl+C: the requests in flight finish, the state is saved, exit code 2.</td>
 </tr>
 <tr>
+<td><code>-KeepAwake</code></td>
+<td>Prevents Windows from entering idle sleep while a long run is active (released automatically when the run ends).</td>
+</tr>
+<tr>
+<td><code>-ResumeJob</code></td>
+<td>Resumes a stopped or incomplete job from <code>&lt;Output.Root&gt;\jobs\</code> by job id, prefix or <code>latest</code>.</td>
+</tr>
+<tr>
+<td><code>-RemoveJob</code></td>
+<td>Removes a finished or stopped job folder (never a running one) by job id, prefix or <code>all-finished</code>, and refreshes <code>overview.html</code>.</td>
+</tr>
+<tr>
+<td><code>-EventsFile</code></td>
+<td>Path of the structured JSONL event file (<code>events.jsonl</code>) written during the run. Default: inside the run's job folder under <code>&lt;Output.Root&gt;\jobs\</code>.</td>
+</tr>
+<tr>
+<td><code>-JobId</code></td>
+<td>Explicit identifier for the job folder (used by the console and <code>-ResumeJob</code>).</td>
+</tr>
+<tr>
 <td><code>-PassThru</code></td>
 <td>Also returns the result as an object (<code>Mode</code>, <code>Status</code>, <code>ExitCode</code>, <code>Counts</code>, <code>Duration</code>, <code>LogFile</code>, <code>Report</code>, <code>Next</code>). Without it nothing is written to the pipeline.</td>
 </tr>
@@ -1225,7 +1270,7 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 <tr>
 <td><code>-From</code>, <code>-To</code></td>
 <td><code>Export</code>, <code>Archive</code></td>
-<td>Start and end of the period (a date or date and time).</td>
+<td>Start and end of the period (a date or date and time). A date-only end bound (<code>YYYY-MM-DD</code>, including in <code>-Window &lt;from&gt;..&lt;to&gt;</code>) is inclusive up to <code>23:59:59.9999999Z</code>.</td>
 </tr>
 <tr>
 <td><code>-AllStoreUsers</code></td>
@@ -1530,9 +1575,24 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 <td>With <code>-Lot</code>: abandon a lot that has not started importing.</td>
 </tr>
 <tr>
+<td><code>-PauseLot</code></td>
+<td><code>Status</code></td>
+<td>With <code>-Lot</code>: move an active lot to <code>Paused</code>, recording its previous state so it can be resumed.</td>
+</tr>
+<tr>
+<td><code>-ResumeLot</code></td>
+<td><code>Status</code></td>
+<td>With <code>-Lot</code>: restore a <code>Paused</code> lot to its previous state.</td>
+</tr>
+<tr>
+<td><code>-CloseLot</code></td>
+<td><code>Status</code></td>
+<td>With <code>-Lot</code>: move a <code>Verified</code> lot to its final <code>Closed</code> state (asks for confirmation unless <code>-Force</code>).</td>
+</tr>
+<tr>
 <td><code>-Reason</code></td>
 <td><code>Status</code></td>
-<td>The reason written in the history of the lot (with <code>-CancelLot</code>).</td>
+<td>The reason written in the history of the lot (with <code>-CancelLot</code>, <code>-PauseLot</code>, <code>-ResumeLot</code> or <code>-CloseLot</code>).</td>
 </tr>
 </tbody>
 </table></div>
@@ -1622,7 +1682,8 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 <h3 id="log-and-reports">Log and reports</h3>
 <ul>
 <li><strong>Log:</strong> <code>TeamsTransfer_yyyyMMdd.log</code>, one line per message, no colour, no icon, no secret; the runs of a day append to it; files older than <code>Logging.RetentionDays</code> are deleted at the start of a run.</li>
-<li><strong>Run report:</strong> <code>&lt;Output.Root&gt;\reports\yyyy-MM-dd_HHmmss_&lt;Mode&gt;\</code> (a <code>-1</code>, <code>-2</code> suffix on a collision) with <code>TeamsTransfer_&lt;Mode&gt;.html</code>, <code>.csv</code> (counters) and <code>.json</code> (detail).</li>
+<li><strong>Job folder and overview:</strong> <code>&lt;Output.Root&gt;\jobs\&lt;yyyyMMdd-HHmm&gt;-&lt;mode&gt;-&lt;hex4&gt;\</code> holds <code>events.jsonl</code> (structured run events), <code>status.json</code>, <code>request.json</code> and <code>report.html</code> (with an inline SVG step timeline). <code>&lt;Output.Root&gt;\jobs\overview.html</code> summarises all runs across both the command line and the console. Finished job folders older than <code>Jobs.RetentionDays</code> (default 90) are cleaned automatically.</li>
+<li><strong>Run report:</strong> <code>&lt;Output.Root&gt;\reports\yyyy-MM-dd_HHmmss_&lt;Mode&gt;\</code> (a <code>-1</code>, <code>-2</code> suffix on a collision) with <code>TeamsTransfer_&lt;Mode&gt;.html</code>, <code>.csv</code> (counters) and <code>.json</code> (detail). All CSV exports neutralise spreadsheet formula prefixes (<code>=</code>, <code>+</code>, <code>@</code>, tab, CR, non-numeric <code>-</code>).</li>
 <li><strong>Mode files</strong> in that folder: <code>Plan</code>: <code>plan.html</code>, <code>plan.json</code>, <code>conversations.csv</code>, <code>identities.csv</code>, <code>ghosts.csv</code>, <code>issues.csv</code> (the plan folder is also kept in the store as <code>plans\&lt;lot&gt;</code>); <code>Ghosts</code>: <code>ghosts.csv</code>; <code>CopyFiles</code>: <code>filecopy-errors.csv</code> for failures; <code>Import</code>: <code>summary.html</code>, <code>conversations.csv</code>, <code>rejected.csv</code>; <code>Verify</code>: <code>verify.html</code>, <code>verify.csv</code>, <code>verify-summary.txt</code>; <code>Report</code>: <code>TeamsTransfer_Lot_&lt;name&gt;.html</code> per lot.</li>
 </ul>
 <h3 id="console-output-house-style">Console output (house style)</h3>
@@ -1898,8 +1959,8 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 <li>Inside the console, a link that leaves the archive asks for a confirmation before it opens in the default browser.</li>
 </ul>
 </div></section><section class="section" id="the-console"><div class="section-head"><div class="section-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></div><div><div class="section-eyebrow">Chapter 17</div><h2>The console</h2></div></div><div class="section-body">
-<p><code>Start-TeamsTransferConsole.cmd</code> or <code>pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui</code> (WPF needs an STA thread; the script restarts itself if needed). It needs <code>lib\gui</code> (WPF-UI and the WebView2 SDK) and the WebView2 runtime for the Explorer; without the runtime everything else works and <strong>Open in browser</strong> replaces the embedded viewer. Windows only.</p>
-<p><strong>The guided flow</strong>, always the same five steps: <strong>1 Setup</strong> (store, configuration, a traffic light per tenant with the permission check), <strong>2 Task</strong> (five cards: Estimate, Export conversations, Browse the archive, Import a lot, Verify a lot; <em>On what?</em>; a <em>What will happen</em> sentence that says whether anything is written), <strong>3 Verify</strong> (the checks, the exact command lines; for an import, the plan, the preview and the <strong>Apply</strong> tick), <strong>4 Run</strong> (steps known before the start, live progress, result chips, journey, report links, a technical-message fold and the activity log), <strong>5 Next steps</strong> (result, advice with the next task, <strong>the same from the command line</strong>, reports).</p>
+<p><code>Start-TeamsTransferConsole.cmd</code> or <code>pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui</code> (WPF needs an STA thread; the script restarts itself if needed). It uses native .NET 10 WPF Fluent theming (PowerShell 7.6+) with no third-party WPF UI library, and <code>lib\gui</code> (the WebView2 SDK) plus the WebView2 runtime for the Explorer; without the runtime everything else works and <strong>Open in browser</strong> replaces the embedded viewer. Windows only.</p>
+<p><strong>The guided flow</strong>, always the same five steps: <strong>1 Setup</strong> (this computer checks, store, configuration, a traffic light per tenant with the permission check), <strong>2 Task</strong> (five cards: Estimate, Export conversations, Browse the archive, Import a lot, Verify a lot; <em>On what?</em>; date-range <code>DatePicker</code> period selector; <em>Continue a job</em> and <em>Manage lots</em> cards; a <em>What will happen</em> sentence that says whether anything is written), <strong>3 Verify</strong> (the checks with refresh, <em>Keep PC awake</em>, the exact copyable command lines; for an import, the plan, the preview and the <strong>Apply</strong> tick), <strong>4 Run</strong> (steps known before the start, live progress, ETA, Pause/Continue/Force stop controls, taskbar progress, result chips, journey, report links, a technical-message fold and the activity log), <strong>5 Next steps</strong> (result, advice with the next task, <strong>the same from the command line</strong>, reports). The header also links to <strong>All jobs</strong> (<code>overview.html</code>), <strong>User guide</strong> and <strong>Latest release</strong>. Confirmation dialogs render as themed in-window modals instead of system message boxes.</p>
 <ul>
 <li>Every task calls the <strong>same module functions</strong> as the command line, in a <strong>background runspace</strong> with a stop file; it adds nothing to what is read or written. Differences from the command line: no confirmation question in the job (the console asks before it starts an Apply job and shows what it will write and where) and the progress lines go to the house log, shown in the log pane.</li>
 <li><strong>Export</strong> runs <code>Inventory</code>, <code>Export</code> and <code>Files</code>; <strong>Import a lot</strong> runs <code>Plan</code>, <code>Ghosts</code>, <code>CopyFiles</code>, <code>Import</code> and <code>CopyFiles</code> again for the files of conversations that did not exist before; <strong>Verify</strong> runs <code>Verify</code> then <code>Report</code>.</li>
@@ -2044,11 +2105,11 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 <li><strong>Only one application can open, import and complete a migration.</strong> Do not change the target application during a lot.</li>
 <li><strong>Archive tab:</strong> one user or one team per run (<code>-Conversation</code> takes several keys).</li>
 <li><strong>Language:</strong> the product is English only (<code>-Language en</code>).</li>
-<li><strong>Platform:</strong> Windows x64 and PowerShell 7.4+ (7.5 reviewed for the console libraries). The store is never on a network share.</li>
+<li><strong>Platform:</strong> Windows x64 and PowerShell 7.6+ (<code>.NET 10</code>). The store is never on a network share.</li>
 </ol>
 <p><strong>Still to measure:</strong> the real gain of a second application with two simultaneous runs; the file of a departed user; a bulk export of normally posted messages in volume (an application cannot post native messages in a test tenant).</p>
 </div></section><section class="section" id="change-log"><div class="section-head"><div class="section-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.5"/></svg></div><div><div class="section-eyebrow">Chapter 20</div><h2>Change log</h2></div></div><div class="section-body">
-<p>See <a href="../CHANGELOG.md">CHANGELOG.md</a>: version 1.0.0 is the first public release, 1.0.1 brings the documentation to the house layout, and the change log describes 1.0.2 as: New release published. Various syntax fixes, no new features.</p>
+<p>See <a href="../CHANGELOG.md">CHANGELOG.md</a>: version 1.0.0 is the first public release, 1.0.1 brings the documentation to the house layout, 1.0.2 collects syntax fixes, and 1.1.0 moves to PowerShell 7.6+ with native .NET 10 WPF Fluent theming, structured job folders and overview reporting, OneDrive-safe package integrity, engine resilience and date-range selection.</p>
 </div></section><section class="section" id="annex-a-certificates-and-app-registrations-for-engineers"><div class="section-head"><div class="section-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M8 7h7M8 11h5"/></svg></div><div><div class="section-eyebrow">Annex A</div><h2>Certificates and app registrations for engineers</h2></div></div><div class="section-body">
 <ul>
 <li><strong>Certificate:</strong> RSA 2048 bits or more, SHA256, <code>KeySpec Signature</code>, <code>KeyUsage DigitalSignature</code>; create it with <code>New-SelfSignedCertificate</code> and a <strong>non-exportable</strong> key, export only the public part (<code>Export-Certificate</code>, a <code>.cer</code>), upload it to the app registration (<code>keyCredentials</code>). One year of validity is a good default.</li>
@@ -2091,7 +2152,7 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 </table></div>
 <p>A CSV is read with its header row; an unknown layout stops the run with <em>CSV ...: expected a column ...</em>.</p>
 </div></section><section class="section" id="annex-c-third-party-components"><div class="section-head"><div class="section-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></div><div><div class="section-eyebrow">Annex C</div><h2>Third-party components</h2></div></div><div class="section-body">
-<p>SQLite (<code>Microsoft.Data.Sqlite</code> 10.0.12 with SQLitePCLRaw 2.1.12), WPF-UI 4.1.0 and the Microsoft Edge WebView2 SDK 1.0.4258.31 are bundled with their notices; the exact versions, hashes and files are in <code>dependency-lock.json</code>, the attribution is in <code>THIRD-PARTY-NOTICES.md</code>. The WebView2 <strong>runtime</strong>, Windows, PowerShell and .NET are platform components and are not redistributed.</p>
+<p>SQLite (<code>Microsoft.Data.Sqlite</code> 10.0.12 with SQLitePCLRaw 2.1.12) and the Microsoft Edge WebView2 SDK 1.0.4258.31 are bundled with their notices; the exact versions, hashes and files are in <code>dependency-lock.json</code>, the attribution is in <code>THIRD-PARTY-NOTICES.md</code>. The console uses native .NET 10 WPF Fluent theming with no third-party WPF UI library. The WebView2 <strong>runtime</strong>, Windows, PowerShell and .NET are platform components and are not redistributed.</p>
 </div></section><section class="section" id="annex-d-release-procedure"><div class="section-head"><div class="section-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></div><div><div class="section-eyebrow">Annex D</div><h2>Release procedure</h2></div></div><div class="section-body">
 <p>Developer side; the repository README repeats it in short. The release ZIP holds exactly the content of <code>package\</code> (no tests, tools, store, <code>out</code>, <code>config\*.local.psd1</code>).</p>
 <ol>
@@ -2104,7 +2165,7 @@ pwsh -STA -File .\Invoke-TeamsTransfer.ps1 -Gui [-Demo]
 <p><code>-Stage All</code> (the default) does 3 to 5 in one run and gives an <strong>unsigned development ZIP</strong> when nothing was signed; it starts only with <code>-DevelopmentMode</code> and is not to be published. Running <code>Prepare</code> again after the manifest was signed replaces the manifest: sign it again. Publication follows <code>AGENTS.md</code>: a pull request to <code>main</code>, a new immutable <code>v</code> tag, a draft release with the ZIP and <code>SHA256SUMS.txt</code>, attestation.</p>
 </div></section>
 <section class="disclaimer" id="disclaimer" aria-labelledby="disclaimer-title"><h2 id="disclaimer-title">Disclaimer</h2><p>This Script is a Personal project.<br />It&#39;s provided &quot;AS-IS&quot;. It&#39;s not an official Microsoft product so no support can be expected from Microsoft.</p><p>As any scripts you must read carefully the documentation and test it first in a Test environment before any run in Production.</p><p>Import creates conversations in the target tenant and an imported conversation cannot be rolled back: run the preview, review the plan and test in a lab before using it on real data.</p></section>
-<footer>Teams Transfer 1.0.2 · Nicolas Fabert · 2026-11-10 · generated from TeamsTransfer-Guide.md</footer></main>
+<footer>Teams Transfer 1.1.0 · Nicolas Fabert · 2026-12-01 · generated from TeamsTransfer-Guide.md</footer></main>
 <button type="button" id="to-top" title="Back to top" aria-label="Back to top"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
 <dialog id="zoom"><img alt=""></dialog>
 <script>

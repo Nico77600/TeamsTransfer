@@ -541,7 +541,7 @@ Describe 'Entry script: Ghosts, CopyFiles, Verify and Report modes' {
             foreach ($a in '-NoProfile', '-NonInteractive', '-File', $script:Entry) { $psi.ArgumentList.Add($a) }
             foreach ($a in $Arguments + '-DevelopmentMode') { $psi.ArgumentList.Add([string]$a) }
             foreach ($k in 'TMT_ICONS', 'NO_COLOR', 'WT_SESSION', 'TERM_PROGRAM', 'TEAMSTRANSFER_LOG_FOLDER') { [void]$psi.Environment.Remove($k) }
-            $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = $script:NoLocalConfig
+            $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = if ($Arguments -contains '-ConfigPath') { $script:NoLocalConfig } else { Get-IsolatedLocalConfig -Directory (Join-Path $script:TempRoot 'isolated') }
             $p = [Diagnostics.Process]::Start($psi)
             $o = $p.StandardOutput.ReadToEndAsync(); $er = $p.StandardError.ReadToEndAsync()
             if (-not $p.WaitForExit(240000)) { try { $p.Kill($true) } catch { }; throw "The entry script did not finish: $($Arguments -join ' ')" }

@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: the dry-run import plan
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  ImportPlanner.BuildAsync(store, lot, slices, options, targetClient, ct) answers "what would the import do?" without
 //  doing it. It reads the local store (lot items, conversations, messages, files, users, authors) and, read-only, the target

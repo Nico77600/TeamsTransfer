@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+#Requires -Version 7.6
 
 <#
 .SYNOPSIS
@@ -37,7 +37,7 @@
 
 .NOTES
     Author  : Nicolas Fabert
-    Version : 1.0.2
+    Version : 1.1.0
 
     This Script is a Personal project.
     It's provided "AS-IS". It's not an official Microsoft product so no support can be expected from Microsoft.
@@ -62,12 +62,40 @@ if (-not $Version) { $Version = (Import-PowerShellDataFile -LiteralPath (Join-Pa
 $editableFiles = @('config\TeamsTransfer.config.psd1', 'config\TeamsTransfer.config.local.psd1')
 $generatedFolders = @('bin', 'data', 'logs', 'out')
 
+function Get-ManifestRefusedReparseTag([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
+    $api = Get-Variable -Name ManifestFindFileApi -Scope Script -ValueOnly -ErrorAction Ignore
+    if ($null -eq $api) {
+        $mod = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly([Reflection.AssemblyName]::new('TmtManifestReparseTag'), [Reflection.Emit.AssemblyBuilderAccess]::Run).DefineDynamicModule('TmtManifestReparseTag')
+        $nat = $mod.DefineType('Native', 'Public, Abstract, Sealed')
+        foreach ($call in @(@('FindFirstFileW', [IntPtr], @([string], [IntPtr])), @('FindClose', [bool], @([IntPtr])))) {
+            $m = $nat.DefinePInvokeMethod($call[0], 'kernel32.dll', $call[0], 'Public, Static, PinvokeImpl', 'Standard', $call[1], [type[]]$call[2], 'Winapi', 'Unicode')
+            $m.SetImplementationFlags('PreserveSig')
+        }
+        $api = $nat.CreateType()
+        Set-Variable -Name ManifestFindFileApi -Scope Script -Value $api
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    $full = if ($full.StartsWith('\\?\', [StringComparison]::Ordinal)) { $full } elseif ($full.StartsWith('\\', [StringComparison]::Ordinal)) { '\\?\UNC\' + $full.Substring(2) } else { '\\?\' + $full }
+    $data = [Runtime.InteropServices.Marshal]::AllocHGlobal(592)
+    try {
+        $h = $api::FindFirstFileW($full, $data)
+        if ($h -eq [IntPtr]::new(-1)) { return 'UNREADABLE' }
+        [void]$api::FindClose($h)
+        if (([Runtime.InteropServices.Marshal]::ReadInt32($data, 0) -band 0x400) -eq 0) { return $null }
+        $tag = [uint32]([long][Runtime.InteropServices.Marshal]::ReadInt32($data, 36) -band 0xFFFFFFFFL)
+        if (($tag -band 0x20000000u) -eq 0 -and ((($tag -band 0xFFFF0FFFu) -eq 0x9000001Au) -or $tag -eq 0x80000013u -or $tag -eq 0x80000017u)) { return $null }
+        return $tag.ToString('X8')
+    } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($data) }
+}
 $prefix = $root + '\'
 $entries = foreach ($file in [IO.Directory]::EnumerateFiles($root, '*', [IO.SearchOption]::AllDirectories)) {
     $relative = $file.Substring($prefix.Length)
     if ($relative -ceq 'PackageIntegrity.psd1' -or $relative -cin $editableFiles) { continue }
     if ($generatedFolders -contains $relative.Split('\')[0] -and $relative.Contains('\')) { continue }
-    if ((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point in the package: $relative" }
+    $refusedTag = Get-ManifestRefusedReparseTag $file
+    if ($refusedTag) { throw "Reparse point that is not accepted (tag 0x$refusedTag) in the package: $relative" }
     [pscustomobject]@{ Path = $relative; Sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash }
 }
 $entries = @($entries | Sort-Object { $_.Path } -CaseSensitive)

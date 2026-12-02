@@ -1,4 +1,4 @@
-#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
+﻿#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
 <#
     The shipped documentation: the Markdown files, the HTML guides and the images.
     Offline, no network, no tenant. What is checked:
@@ -345,7 +345,7 @@ As any scripts you must read carefully the documentation and test it first in a 
         $text | Should -Match '<picture>'
         $text | Should -Match 'readme-banner-dark\.svg'
         $text | Should -Match 'readme-banner-light\.svg'
-        $text | Should -Match 'Version 1\.0\.2'
+        $text | Should -Match 'Version 1\.1\.0'
     }
 
     It 'no Markdown text is glued to a closing HTML block in <_> (it would be shown raw)' -ForEach @('README.md', 'package\README.md') {
@@ -404,9 +404,9 @@ As any scripts you must read carefully the documentation and test it first in a 
         $security | Should -Match '## Release integrity'
     }
 
-    It 'THIRD-PARTY-NOTICES names SQLite, WebView2 and WPF-UI' {
+    It 'THIRD-PARTY-NOTICES names SQLite and WebView2' {
         $text = Read-Text (Join-Path $script:Package 'THIRD-PARTY-NOTICES.md')
-        foreach ($n in 'Microsoft.Data.Sqlite', 'SQLitePCLRaw', 'SQLite', 'Microsoft.Web.WebView2', 'WPF-UI') { $text | Should -Match ([regex]::Escape($n)) }
+        foreach ($n in 'Microsoft.Data.Sqlite', 'SQLitePCLRaw', 'SQLite', 'Microsoft.Web.WebView2') { $text | Should -Match ([regex]::Escape($n)) }
     }
 }
 

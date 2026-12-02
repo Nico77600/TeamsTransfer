@@ -2,7 +2,7 @@
 //  TeamsTransfer - engine: the Importer
 // -----------------------------------------------------------------------------
 //  Author  : Nicolas Fabert
-//  Version : 1.0.2
+//  Version : 1.1.0
 //
 //  What it does: re-injects the exported Teams messages of a lot into the TARGET tenant with the Microsoft Graph Teams
 //  migration API (startMigration, POST messages with createdDateTime + from, completeMigration), conversation by conversation.

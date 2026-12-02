@@ -1088,7 +1088,7 @@ Describe 'PowerShell surface and entry script' {
             foreach ($a in $Arguments) { $psi.ArgumentList.Add([string]$a) }
             $psi.ArgumentList.Add('-DevelopmentMode')
             foreach ($k in 'TMT_ICONS', 'NO_COLOR', 'WT_SESSION', 'TERM_PROGRAM', 'TEAMSTRANSFER_LOG_FOLDER') { [void]$psi.Environment.Remove($k) }
-            $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = (Join-Path $script:TempRoot 'no-local-config.psd1')
+            $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = if ($Arguments -contains '-ConfigPath') { Join-Path $script:TempRoot 'no-local-config.psd1' } else { Get-IsolatedLocalConfig -Directory (Join-Path $script:TempRoot 'isolated') }
             $p = [Diagnostics.Process]::Start($psi)
             $o = $p.StandardOutput.ReadToEndAsync(); $er = $p.StandardError.ReadToEndAsync()
             if (-not $p.WaitForExit(240000)) { try { $p.Kill($true) } catch { }; throw 'The entry script did not finish in 240 s.' }

@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.4
+﻿#Requires -Version 7.6
 <#
 .SYNOPSIS
     Regenerates the drawings of the documentation (package\docs\images\readme-*-<theme>.png and the README banner), light and dark, from fixed texts.
@@ -35,7 +35,7 @@
 .NOTES
     Author  : Nicolas Fabert
     Part of : Teams Transfer (repository tool, not in the package)
-    Needs   : Windows with WPF, PowerShell 7.4 or later; Segoe UI Variable and Segoe Fluent Icons (Windows 11) for the exact look.
+    Needs   : Windows with WPF, PowerShell 7.6 or later; Segoe UI Variable and Segoe Fluent Icons (Windows 11) for the exact look.
 #>
 [CmdletBinding()]
 param([string]$OutDir, [string]$Version, [string[]]$Name)
@@ -380,7 +380,7 @@ $hero = [ordered]@{
     Eyebrow  = ('TEAMS CHATS AND CHANNELS ' + [char]0xB7 + ' EXPORT, ARCHIVE, IMPORT')
     Sub      = 'Move Teams chats and channels between tenants.'
     Lines    = @('Export to a verified local store, read it offline, import in lots and waves.', 'Ghost accounts keep the original authors; every write is previewed first.')
-    Pills    = @("Version $Version", 'PowerShell 7.4+', 'Preview before every write', 'MIT license')
+    Pills    = @("Version $Version", 'PowerShell 7.6+', 'Preview before every write', 'MIT license')
     Footer   = 'Nicolas Fabert / Windows x64'
     Desc     = "Teams Transfer ${Version}: export Teams chats and channels to a verified local store, read them offline, import them into a tenant in lots and waves, with a ghost account for every deleted author, and verify the result."
     Stats    = @(

@@ -40,7 +40,7 @@ BeforeAll {
             foreach ($a in $all) { $psi.ArgumentList.Add([string]$a) }
         }
         foreach ($k in 'TMT_ICONS', 'NO_COLOR', 'WT_SESSION', 'TERM_PROGRAM', 'TEAMSTRANSFER_LOG_FOLDER') { [void]$psi.Environment.Remove($k) }
-        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = $script:NoLocalConfig
+        $psi.Environment['TEAMSTRANSFER_LOCAL_CONFIG'] = if ($all -contains '-ConfigPath') { $script:NoLocalConfig } else { Get-IsolatedLocalConfig -Directory (Join-Path $TestDrive 'isolated') }
         foreach ($k in $Env.Keys) { $psi.Environment[$k] = [string]$Env[$k] }
         $p = [Diagnostics.Process]::Start($psi)
         $outTask = $p.StandardOutput.ReadToEndAsync(); $errTask = $p.StandardError.ReadToEndAsync()
@@ -82,8 +82,8 @@ Describe 'Entry script: built-in help' {
         $script:Source = Get-Content -LiteralPath $script:Entry -Raw
         $script:Common = [Management.Automation.Cmdlet]::CommonParameters + [Management.Automation.Cmdlet]::OptionalCommonParameters
     }
-    It 'starts with #Requires -Version 7.4 and sets strict mode' {
-        (Get-Content -LiteralPath $script:Entry -TotalCount 1) | Should -Be '#Requires -Version 7.4'
+    It 'starts with #Requires -Version 7.6 and sets strict mode' {
+        (Get-Content -LiteralPath $script:Entry -TotalCount 1) | Should -Be '#Requires -Version 7.6'
         $script:Source | Should -Match 'Set-StrictMode -Version Latest'
     }
     It 'has a synopsis, a description and the exit codes in OUTPUTS' {
@@ -117,7 +117,7 @@ Describe 'Entry script: built-in help' {
     It 'has NOTES with the author, the version, the exit codes and the exact disclaimer' {
         $notes = ($script:Help.alertSet | Out-String)
         $notes | Should -Match 'Author\s*:\s*Nicolas Fabert'
-        $notes | Should -Match 'Version\s*:\s*1\.0\.2'
+        $notes | Should -Match 'Version\s*:\s*1\.1\.0'
         $notes | Should -Match 'Exit codes'
         $script:Source | Should -Match ([regex]::Escape("    This Script is a Personal project.`n    It's provided `"AS-IS`". It's not an official Microsoft product so no support can be expected from Microsoft.`n`n    As any scripts you must read carefully the documentation and test it first in a Test environment before any run in Production.").Replace('\n', '\r?\n'))
     }
@@ -152,10 +152,10 @@ Describe 'Module: manifest, exported functions, parameter names' {
         $script:Manifest = Test-ModuleManifest -Path (Join-Path $script:PackageRoot 'TeamsTransfer.psd1')
         $script:Module = Get-Module TeamsTransfer
     }
-    It 'has a valid manifest: version 1.0.2, author, PowerShell 7.4, Core only' {
-        $script:Manifest.Version.ToString() | Should -Be '1.0.2'
+    It 'has a valid manifest: version 1.1.0, author, PowerShell 7.6, Core only' {
+        $script:Manifest.Version.ToString() | Should -Be '1.1.0'
         $script:Manifest.Author | Should -Be 'Nicolas Fabert'
-        $script:Manifest.PowerShellVersion.ToString() | Should -Be '7.4'
+        $script:Manifest.PowerShellVersion.ToString() | Should -Be '7.6'
         $script:Manifest.CompatiblePSEditions | Should -Be @('Core')
         $script:Manifest.RootModule | Should -Be 'TeamsTransfer.psm1'
     }
@@ -165,7 +165,7 @@ Describe 'Module: manifest, exported functions, parameter names' {
         @($script:Module.ExportedFunctions.Keys | Sort-Object) | Should -Be @($declared | Sort-Object)
     }
     It 'has the same version in the manifest and in the console banner' {
-        & (Get-Module TeamsTransfer) { $script:ToolVersion } | Should -Be '1.0.2'
+        & (Get-Module TeamsTransfer) { $script:ToolVersion } | Should -Be '1.1.0'
     }
     It 'has comment-based help (a synopsis) on every exported function' {
         foreach ($name in $script:Module.ExportedFunctions.Keys) {
@@ -257,7 +257,7 @@ Describe 'Colours and icons' {
         $r.Out | Should -Not -Match '[^\x00-\x7F]'
         $r.Out | Should -Match '\+-{70,}\+'
         $r.Out | Should -Match '\|  \*  Teams Transfer'
-        $r.Out | Should -Match 'v1\.0\.2 - Nicolas Fabert'
+        $r.Out | Should -Match 'v1\.1\.0 - Nicolas Fabert'
     }
     It 'writes no ANSI sequence with NO_COLOR, also for the warning and the error' {
         $r = Invoke-Entry -Arguments @('-Mode', 'Status', '-ConfigPath', (Join-Path $TestDrive 'missing.psd1'), '-LogFolder', (Join-Path $TestDrive 'logs-nc')) -Env @{ NO_COLOR = '1' }
@@ -347,7 +347,7 @@ Describe 'Log file' {
         } 6>&1
         $text = Get-Content -LiteralPath $path -Raw
         foreach ($level in 'STEP', 'INFO', 'OK', 'WARN', 'FAIL', 'SKIP', 'DETAIL') { $text | Should -Match "\[$level\s*\]" -Because $level }
-        $text | Should -Match '=== Teams Transfer v1\.0\.2 ==='
+        $text | Should -Match '=== Teams Transfer v1\.1\.0 ==='
         $text | Should -Match '\[1/2\] Opening the store'
         $text | Should -Match 'Summary - Counts: chats 1,204'
         $text | Should -Not -Match $script:Esc
@@ -619,11 +619,41 @@ Describe 'Archive mode end to end (a real on-disk store, no network)' {
     It 'returns a result object with -PassThru, nothing without it' {
         $out = Join-Path $TestDrive 'archive-pt'
         $cmd = "& '$($script:Entry)' -Mode Archive -StoreRoot '$($script:ArchiveStore)' -Users user1@contoso.com -OutputPath '$out' -LogFolder '$(Join-Path $TestDrive 'logs-pt')' -DevelopmentMode -PassThru | ForEach-Object { 'RESULT:' + `$_.Mode + ':' + `$_.Status + ':' + `$_.ExitCode }"
-        $env:TEAMSTRANSFER_LOCAL_CONFIG = $script:NoLocalConfig
+        $env:TEAMSTRANSFER_LOCAL_CONFIG = Get-IsolatedLocalConfig -Directory (Join-Path $TestDrive 'isolated')
         $o = & $script:Pwsh -NoProfile -NonInteractive -Command $cmd 2>&1 | Out-String
         $o | Should -Match 'RESULT:Archive:Success:0'
         $o2 = & $script:Pwsh -NoProfile -NonInteractive -Command ("& '$($script:Entry)' -Mode Archive -StoreRoot '$($script:ArchiveStore)' -Users user1@contoso.com -OutputPath '$out' -LogFolder '$(Join-Path $TestDrive 'logs-pt')' -DevelopmentMode | ForEach-Object { 'OBJ:' + `$_.GetType().Name }") 2>&1 | Out-String
         $o2 | Should -Not -Match 'OBJ:'
+    }
+}
+
+Describe 'Status mode lists the jobs that are not finished' {
+    BeforeAll {
+        $script:StatusOut = Join-Path $TestDrive 'status-out'
+        $script:StatusCfg = Join-Path $TestDrive 'status-config.psd1'
+        "@{ Output = @{ Root = '$($script:StatusOut)' } }" | Set-Content -LiteralPath $script:StatusCfg
+        function New-StoppedJob([string]$Lot) {
+            $j = New-TmtCliJob -OutRoot $script:StatusOut -Mode 'Export' -CommandLine ".\Invoke-TeamsTransfer.ps1 -Mode Export -Lot $Lot" -BoundParameters @{ Mode = 'Export'; Lot = $Lot } -Lot $Lot
+            [void](Open-TmtEventLog -Path $j.EventsFile -JobId $j.Id -Mode 'Export' -Task 'Export' -Title "Export - $Lot")
+            Write-TmtJobResult -ExitCode 2 -Counts @{ messages = 5 } -Reason 'stopped'
+            Close-TmtEventLog
+        }
+    }
+    It 'shows every job when there are five or fewer, without a remainder line' {
+        foreach ($n in 1..3) { New-StoppedJob "few$n" }
+        $r = Invoke-Entry -Arguments @('-Mode', 'Status', '-StoreRoot', (Join-Path $TestDrive 'no-store-few'), '-ConfigPath', $script:StatusCfg, '-LogFolder', (Join-Path $TestDrive 'logs-status-few'))
+        $r.ExitCode | Should -Be 0 -Because $r.Out
+        $r.Out | Should -Match 'Jobs not finished yet: 3'
+        ([regex]::Matches($r.Out, '\(Export\)')).Count | Should -Be 3
+        $r.Out | Should -Not -Match '\band \d+ more\b'
+    }
+    It 'shows the first five jobs, then "and N more" for the rest' {
+        foreach ($n in 4..7) { New-StoppedJob "many$n" }
+        $r = Invoke-Entry -Arguments @('-Mode', 'Status', '-StoreRoot', (Join-Path $TestDrive 'no-store-many'), '-ConfigPath', $script:StatusCfg, '-LogFolder', (Join-Path $TestDrive 'logs-status-many'))
+        $r.ExitCode | Should -Be 0 -Because $r.Out
+        $r.Out | Should -Match 'Jobs not finished yet: 7'
+        ([regex]::Matches($r.Out, '\(Export\)')).Count | Should -Be 5
+        $r.Out | Should -Match '\band 2 more\b'
     }
 }
 
@@ -662,7 +692,7 @@ Describe 'Package integrity' {
             $o | Should -Match 'Manifest written'
             $o | Should -Match 'UnsignedDevelopmentPackage'
             $m = Import-PowerShellDataFile -LiteralPath (Join-Path $script:Pkg 'PackageIntegrity.psd1')
-            $m.SchemaVersion | Should -Be 1; $m.Algorithm | Should -Be 'SHA256'; $m.Version | Should -Be '1.0.2'
+            $m.SchemaVersion | Should -Be 1; $m.Algorithm | Should -Be 'SHA256'; $m.Version | Should -Be '1.1.0'
             $paths = @($m.Files | ForEach-Object { $_.Path })
             $paths | Should -Contain 'Invoke-TeamsTransfer.ps1'
             $paths | Should -Contain 'src\Test-PackageIntegrity.ps1'
